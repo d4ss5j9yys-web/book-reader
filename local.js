@@ -281,6 +281,54 @@ const LOCAL = (() => {
     h.setUint32(24, rate, true); h.setUint32(28, rate * 2, true); h.setUint16(32, 2, true); h.setUint16(34, 16, true); s(36, 'data'); h.setUint32(40, pcm.byteLength, true);
     return new Blob([h, pcm]).arrayBuffer();
   }
+  // Google's voices leave clicks and small noises in the pauses between sentences: the inside of every pause becomes an even, almost silent background.
+  // Speech and the length stay as they are. Port of polish.py; keep them alike.
+  const H = 72;
+  function pauses(x) {
+    const n = Math.floor(x.length / H), out = [];
+    if (n < 60) return out;
+    const db = new Float64Array(n), c = new Float64Array(n + 1), sm = new Float64Array(n);
+    for (let i = 0; i < n; i++) { let s = 0; for (let k = i * H; k < i * H + H; k++) s += x[k] * x[k]; s /= H * 2 ** 30; db[i] = 10 * Math.log10(s + 1e-12); c[i + 1] = c[i] + s; }
+    for (let i = 0; i < n; i++) { const a = Math.max(i - 4, 0), b = Math.min(i + 5, n); sm[i] = 10 * Math.log10(Math.max(0, c[b] - c[a]) / (b - a) + 1e-12); }
+    const sp = sm.slice().sort()[Math.floor(.9 * n)], talk = [];
+    for (let i = 0; i < n; i++) if (sm[i] > sp - 24) { let j = i; while (j < n && sm[j] > sp - 24) j++; if (j - i >= 24) talk.push([i, j]); i = j; }
+    if (!talk.length) return out;
+    for (let t = 0; t <= talk.length; t++) {
+      const first = !t, last = t === talk.length, b = first ? 0 : talk[t - 1][1], c = last ? n : talk[t][0];
+      if (c - b < (first || last ? 12 : 67)) continue;
+      const fl = Math.max(db.slice(b, c).sort()[Math.floor(.3 * (c - b))], sp - 60);
+      let k = b, m = c, quiet = 0, i;
+      if (!first) {
+        for (i = b; i < c && quiet < 7; i++) quiet = db[i] <= fl + 8 ? quiet + 1 : 0;             // the word's own fading end
+        k = i - quiet;
+        for (i = k; i < Math.min(c, b + 57); i++) if (db[i] > fl + 12) { let j = i; while (j < c && db[j] > fl + 8) j++; if (j - i >= 6) k = j; i = j; }      // a last t, k or p is released later
+      }
+      if (!last) {
+        quiet = 0;
+        for (i = c - 1; i >= k && quiet < 7; i--) quiet = db[i] <= fl + 8 ? quiet + 1 : 0;
+        m = i + 1 + quiet;
+        for (i = m - 1; i >= Math.max(k, c - 40); i--) if (db[i] > fl + 12) { let j = i; while (j >= k && db[j] > fl + 8) j--; if (i - j >= 10 || c - i <= 23) m = j + 1; i = j; }      // a first consonant comes before the voice
+      }
+      if (!first) k += 3;
+      if (!last) m -= 3;
+      if (m - k >= 10) out.push([k, m]);
+    }
+    return out;
+  }
+  function polish(x) {
+    const y = x.slice(), n = Math.floor(x.length / H), L = 5 * H;
+    for (const [k, m] of pauses(x)) {
+      const a = k * H, b = m === n ? x.length : m * H;
+      let p = 0, q = 0, r = 0;
+      for (let i = a; i < b; i++) {
+        const w = Math.random() * 2 - 1, noise = 6 * (w + p + q + r);                              // not digital zero: Bluetooth headphones click when the sound stops dead
+        r = q; q = p; p = w;
+        const g = Math.min(a && i - a < L ? .5 - .5 * Math.cos(Math.PI * (i - a + .5) / L) : 1, b < x.length && b - i <= L ? .5 - .5 * Math.cos(Math.PI * (b - i - .5) / L) : 1);
+        y[i] = Math.round(x[i] * (1 - g) + g * noise);
+      }
+    }
+    return y;
+  }
   async function record(stem, text, voice) {
     const words = text.split(/\s+/).filter(Boolean), used = [];
     if (!words.length) { await write('files', stem, await wav(new Int16Array(7200), 24000)); return write('voices', stem, { starts: [], seconds: .3 }); }
@@ -303,11 +351,11 @@ const LOCAL = (() => {
       let raw = new Uint8Array(chunks.reduce((n, c) => n + c.length, 0)), o = 0;
       for (const c of chunks) { raw.set(c, o); o += c.length; }
       if (String.fromCharCode(...raw.slice(0, 4)) === 'RIFF') raw = raw.slice(44);
-      const pcm = new Int16Array(raw.buffer, 0, raw.length >> 1), seconds = pcm.length / 24000, per = seconds / words.join('').length;
+      const pcm = polish(new Int16Array(raw.buffer, 0, raw.length >> 1)), seconds = pcm.length / 24000, per = seconds / words.join('').length;
       if (per < .045 || per > .25) { note(`${m}: ${seconds.toFixed(0)} s for ${words.length} words, rejected`); last = Error('ההקראה יצאה משובשת. נסה שוב.'); continue; }
       const { starts, score } = await timing(pcm, words, voice);
       await write('files', stem, await wav(pcm, 24000));
-      await write('voices', stem, { starts, seconds, model: m });
+      await write('voices', stem, { starts, seconds, model: m, clean: 1 });
       note(`${m}: ${words.length} words, ${seconds.toFixed(0)} s, made in ${((Date.now() - t0) / 1000).toFixed(1)} s, score ${score.toFixed(1)}`);
       return;
     }
@@ -377,6 +425,14 @@ const LOCAL = (() => {
     const { text, where, n: said } = speech(b.segments[n].paras, skip), stem = `${b.id}_${hash(text)}_${voice}`;
     let r = await read('voices', stem);
     if (!r) { await (jobs[stem] ||= record(stem, text, voice).finally(() => delete jobs[stem])); r = await read('voices', stem); }
+    if (!r.clean && r.model) {                                                 // recorded before pauses were cleaned
+      await (jobs[stem] ||= (async () => {
+        const f = await read('files', stem);
+        if (f && new DataView(f).getUint32(0) === 0x52494646) await write('files', stem, await wav(polish(new Int16Array(f, 44)), 24000));
+        await write('voices', stem, { ...r, clean: 1 });
+        note('pauses cleaned in an older recording');
+      })().finally(() => delete jobs[stem]));
+    }
     const s = [...r.starts, r.seconds];
     return { ...r, starts: where.map(i => s[Math.min(i, s.length - 1)]), mute: where.flatMap((w, i) => w === (i + 1 < where.length ? where[i + 1] : said) ? [i] : []), file: stem };
   }
@@ -466,6 +522,6 @@ const LOCAL = (() => {
   }
   return {
     api, note, notes, key, check, audio: id => link(id, 'audio/wav'), photo: id => link(id, 'image/jpeg'),
-    used: async () => (await navigator.storage?.estimate?.())?.usage || 0, test: { hash, speech, split, clean, timing, pagesOf, settle, blocked, wav, write, books },
+    used: async () => (await navigator.storage?.estimate?.())?.usage || 0, test: { polish, pauses, hash, speech, split, clean, timing, pagesOf, settle, blocked, wav, write, books },
   };
 })();
