@@ -19,7 +19,7 @@ input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
 h1{font-size:32px;line-height:1.15;margin:0 0 20px}h2{font-size:17px;margin:36px 0 4px;color:var(--soft);font-weight:500}
 .wide{width:100%}.big{min-height:80px;font-size:23px}.wide+.wide{margin-top:10px}.note{color:var(--soft);font-size:16px;margin:10px 0 0}
 .item{width:100%;border:0;border-bottom:1px solid var(--line);border-radius:0;display:flex;justify-content:space-between;gap:12px;min-height:62px;padding:8px 0;text-align:start;white-space:normal;align-items:center}
-.item small{color:var(--soft);white-space:nowrap}
+.book{display:flex;align-items:center;gap:10px;border-bottom:1px solid var(--line)}.book .item{border:0}.book button+button{min-height:44px;font-size:16px;padding:0 12px}
 .pg{display:grid;grid-template-columns:52px 1fr auto;gap:12px;align-items:center;border-bottom:1px solid var(--line);padding:8px 0;min-height:68px}
 .pg img,.pg i{width:52px;height:52px;object-fit:cover;border-radius:8px;background:var(--line);display:block}.pg small{display:block;color:var(--soft)}.pg.error small{color:var(--act)}.pg button{min-height:44px;padding:0 12px;font-size:16px}
 .dock{position:fixed;inset:auto 0 0;background:var(--bar);border-top:1px solid var(--line);padding:10px 12px calc(10px + env(safe-area-inset-bottom))}
@@ -109,12 +109,13 @@ const note=t=>LOCAL.note(t);
 const fail=e=>{note('error '+(e.message||e));say(e.message||'משהו השתבש',8000)};
 addEventListener('error',e=>note('js '+e.message+' @'+e.lineno+':'+e.colno));addEventListener('unhandledrejection',e=>note('promise '+(e.reason&&e.reason.message||e.reason)));addEventListener('pagehide',()=>note('page closed, picking='+picking));
 
+if(navigator.serviceWorker?.controller)navigator.serviceWorker.addEventListener('controllerchange',()=>{if(!$('#home').hidden&&!sending&&!picking&&!$('#keyin').value&&$('#status').hidden)location.reload()});
 navigator.serviceWorker?.register('sw.js').catch(e=>note('sw '+e.message));
 
 // ----- views -----
 function show(v){for(const x of ['home','pages','reader'])$('#'+x).hidden=x!==v;scrollTo(0,0)}
 async function home(){stop();turn++;book=null;show('home');try{const l=await api('books');$('#lh').hidden=$('#manage').hidden=!l.length;
- $('#list').replaceChildren(...l.map(b=>{const e=document.createElement('button'),t=document.createElement('span'),n=document.createElement('small');e.className='item';t.textContent=b.title;n.textContent=b.pages===1?'עמוד אחד':b.pages+' עמודים';e.append(t,n);e.onclick=async()=>{try{enter(await api('book/'+b.id));show('reader');place(cur,true)}catch(x){fail(x)}};if(!managing)return e;const r=document.createElement('div'),d=document.createElement('button');r.style.cssText='display:flex;align-items:center;gap:10px';d.textContent='מחק';d.setAttribute('aria-label','מחק את '+b.title);n.remove();sureTap(d,'בטוח?',async()=>{await post(`book/${b.id}/remove`);await home();say('הספר נמחק',4000)});r.append(e,d);return r}))}catch(e){fail(e)}}
+ $('#list').replaceChildren(...l.map(b=>{const e=document.createElement('button'),t=document.createElement('span'),n=b.pages===1?'עמוד אחד':b.pages+' עמודים';e.className='item';t.textContent=b.title;e.append(t);e.onclick=async()=>{try{enter(await api('book/'+b.id));show('reader');place(cur,true)}catch(x){fail(x)}};const r=document.createElement('div'),d=document.createElement('button');r.className='book';r.append(e,d);if(!managing){d.textContent=n;d.setAttribute('aria-label',n+' בספר '+b.title);d.onclick=async()=>{try{enter(await api('book/'+b.id));show('pages')}catch(x){fail(x)}};return r}d.textContent='מחק';d.setAttribute('aria-label','מחק את '+b.title);sureTap(d,'בטוח?',async()=>{await post(`book/${b.id}/remove`);await home();say('הספר נמחק',4000)});return r}))}catch(e){fail(e)}}
 function enter(b){stop();turn++;book=b;words=[];first=[];segs={};seg=-1;shown=0;hungry=false;a.removeAttribute('src');$('#text').replaceChildren();cur=+store('at-'+b.id)||0;update(b);cur=Math.min(cur,Math.max(0,words.length-1));prepare(words[cur]?words[cur].c:0)}
 const busy=b=>b.pages.some(p=>p.state==='wait'||p.state==='work'||p.again);
 let pollT;function poll(){clearTimeout(pollT);if(book&&(busy(book)||sending))pollT=setTimeout(async()=>{const id=book&&book.id;try{const b=await api('book/'+id);if(book&&book.id===id)update(b)}catch{}poll()},900)}
