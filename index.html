@@ -71,10 +71,24 @@ dialog{border:0;border-radius:26px 26px 0 0;background:var(--page);color:var(--i
 dialog h2{font:700 26px/1.2 var(--book);margin:0 0 14px}
 .set{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)}.set small{display:block;color:var(--soft);font-size:14px;line-height:1.4}
 .drop{outline:4px dashed var(--act);outline-offset:-12px}
+.edge{display:none;align-items:center;justify-content:center;position:fixed;z-index:4;width:48px;height:48px;min-height:48px;padding:0;border:0;border-radius:24px;background:none;color:var(--soft)}
+/* Focus: only the words, and one quiet button that leads out. */
+.focus{--top:calc(env(safe-area-inset-top) + 8px);--foot:calc(env(safe-area-inset-bottom) + 50px);background:var(--page)}.focus #rtop,.focus #bar{display:none}.focus #frame{border-radius:0;box-shadow:0 0 0 100vmax var(--page)}.focus #strip{border-radius:16px}
+.focus #unfocus{display:flex;left:14px;bottom:calc(env(safe-area-inset-bottom) + 1px)}.focus #status{top:auto;bottom:calc(var(--foot) + 8px)}
+/* A phone on its side: only the words. Two quiet buttons sit in the margin, which the phone keeps empty anyway; the dots bring the rest. */
+@media(orientation:landscape) and (max-height:540px){
+[data-view=reader]{--top:0px;--foot:0px;--side:max(60px,env(safe-area-inset-left),env(safe-area-inset-right));background:var(--page)}
+[data-view=reader] #page{margin:0 var(--side)}[data-view=reader] #frame{display:none}[data-view=reader] #strip{border-radius:16px}[data-view=reader] #text{padding:22px 18px 70vh}
+[data-view=reader] :is(#edots,#eplay){display:flex;right:calc((var(--side) - 48px)/2)}#edots{top:14px}#eplay{bottom:14px}[data-view=reader].focus :is(#edots,#eplay){display:none}[data-view=reader].focus #unfocus{left:auto;right:calc((var(--side) - 48px)/2);bottom:14px}
+[data-view=reader] #rtop,[data-view=reader] #bar{display:none}
+[data-view=reader].tools :is(#edots,#eplay){display:none}[data-view=reader].tools #rtop{display:flex;height:56px;max-width:none;padding:0 var(--side);background:var(--room)}
+[data-view=reader].tools #bar{display:flex;height:auto;padding:8px var(--side) max(8px,env(safe-area-inset-bottom))}[data-view=reader].tools #play{width:56px;height:56px}
+[data-view=reader] #status{top:auto;bottom:16px;inset-inline:var(--side);width:fit-content;padding:9px 18px;font-size:15px}[data-view=reader].tools #status{bottom:88px}
+}
 </style>
 <svg hidden><defs>
  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="currentColor"/></symbol><symbol id="i-pause" viewBox="0 0 24 24"><path d="M8.5 5.5v13M15.5 5.5v13" stroke-width="3.2"/></symbol>
- <symbol id="i-sprout" viewBox="0 0 24 24"><path d="M12 20v-9M12 13C12 8.5 9 6 4.5 6 4.5 10.500 7.500 13 12 13ZM12 11C12 7 14.500 4.500 19.500 4.500 19.500 8.500 16.500 11 12 11Z"/></symbol><symbol id="i-send" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
+ <symbol id="i-focus" viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></symbol><symbol id="i-unfocus" viewBox="0 0 24 24"><path d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/></symbol><symbol id="i-dots" viewBox="0 0 24 24"><path d="M6 12h.01M12 12h.01M18 12h.01" stroke-width="3"/></symbol><symbol id="i-sprout" viewBox="0 0 24 24"><path d="M12 20v-9M12 13C12 8.5 9 6 4.5 6 4.5 10.500 7.500 13 12 13ZM12 11C12 7 14.500 4.500 19.500 4.500 19.500 8.500 16.500 11 12 11Z"/></symbol><symbol id="i-send" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
  <symbol id="i-back" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></symbol><symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
  <symbol id="i-cam" viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></symbol><symbol id="i-img" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="2"/><path d="M4 16l5-5 4 4 3-3 4 4"/></symbol>
  <symbol id="i-file" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 13h6M9 17h6"/></symbol><symbol id="i-again" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.5-5.8M4 4v4h4"/></symbol>
@@ -114,7 +128,8 @@ dialog h2{font:700 26px/1.2 var(--book);margin:0 0 14px}
 <main id="reader" hidden>
  <div id="page"><div id="strip" hidden></div><div id="text"></div></div>
  <div id="frame"></div>
- <div id="rtop"><button id="rlib" class="back"><svg width="22" height="22"><use href="#i-back"/></svg>המדף</button><span id="rtitle"></span><button class="talk" aria-label="הגנן: שאלה, תקלה או רעיון"><svg width="24" height="24"><use href="#i-sprout"/></svg></button></div>
+ <div id="rtop"><button id="rlib" class="back"><svg width="22" height="22"><use href="#i-back"/></svg>המדף</button><span id="rtitle"></span><span class="group" style="flex:none;gap:0"><button id="focus" class="talk" aria-label="מצב פוקוס: רק המילים"><svg width="22" height="22"><use href="#i-focus"/></svg></button><button class="talk" aria-label="הגנן: שאלה, תקלה או רעיון"><svg width="24" height="24"><use href="#i-sprout"/></svg></button></span></div>
+ <button id="unfocus" class="edge" aria-label="יציאה ממצב פוקוס"><svg width="22" height="22"><use href="#i-unfocus"/></svg></button><button id="edots" class="edge" aria-label="הצג כפתורים" aria-expanded="false"><svg width="24" height="24"><use href="#i-dots"/></svg></button><button id="eplay" class="edge"><svg width="24" height="24"><use href="#i-play"/></svg></button>
  <div id="bar" class="dock">
   <div id="tune" class="row" hidden><div class="group" role="group" aria-label="מהירות"><button id="slow" aria-label="לאט יותר">−</button><span id="rate"></span><button id="fast" aria-label="מהר יותר">+</button></div><button id="step">מילה־מילה</button></div>
   <div class="row"><button id="more" class="ic" aria-label="הגדרות"><svg width="28" height="28"><use href="#i-set"/></svg></button><button id="again" class="ic" aria-label="משפט אחורה"><svg width="28" height="28"><use href="#i-again"/></svg></button>
@@ -188,7 +203,12 @@ navigator.serviceWorker?.register('sw.js').catch(e=>note('sw '+e.message));
 // ----- views -----
 // The phone's own back gesture leads to the library too.
 history.replaceState(null,'');let skipPop=false;addEventListener('popstate',()=>{if(skipPop){skipPop=false;return}if($('#home').hidden)home()});
-function show(v){for(const x of ['home','pages','reader'])$('#'+x).hidden=x!==v;scrollTo(0,0);if(v!=='home'){if(!history.state?.inside)history.pushState({inside:1},'')}else{document.querySelectorAll('dialog[open]').forEach(d=>d.close());if(history.state?.inside){skipPop=true;history.back()}}}
+const side=matchMedia('(orientation:landscape) and (max-height:540px)');
+function tools(on){document.body.classList.toggle('tools',on);$('#edots').setAttribute('aria-expanded',on);if(!on){$('#tune').hidden=true;$('#speed').setAttribute('aria-expanded',false)}}
+const focused=()=>document.body.classList.contains('focus');
+function focusMode(on){tools(false);document.body.classList.toggle('focus',on);place(cur,true);$(on?'#unfocus':side.matches?'#edots':'#focus').focus({preventScroll:true});if(on&&!want)say('נגיעה במילה מתחילה לקרוא. נגיעה לצד המילים עוצרת וממשיכה.',5000);else if($('#status').textContent.startsWith('נגיעה'))say('')}
+$('#focus').onclick=()=>focusMode(true);$('#unfocus').onclick=()=>focusMode(false);
+function show(v){for(const x of ['home','pages','reader'])$('#'+x).hidden=x!==v;document.body.dataset.view=v;tools(false);document.body.classList.remove('focus');scrollTo(0,0);if(v!=='home'){if(!history.state?.inside)history.pushState({inside:1},'')}else{document.querySelectorAll('dialog[open]').forEach(d=>d.close());if(history.state?.inside){skipPop=true;history.back()}}}
 const ART=['<circle cx="36" cy="109" r="13" fill="C"/><path d="M0 128Q45 98 85 120T160 108V178H0Z" fill="A"/><path d="M0 152Q50 128 100 148T160 141V178H0Z" fill="B"/>',
  '<path d="M28 116q10-10 18 0q8-10 18 0M82 98q9-9 16 0q7-9 16 0M66 142q8-8 14 0q6-8 14 0" fill="none" stroke="F" stroke-width="2.6" stroke-linecap="round"/>',
  '<path d="M-10 178L58 96L102 142L128 114L182 178Z" fill="A"/><path d="M36 178L104 128L170 178Z" fill="B"/>',
@@ -262,7 +282,7 @@ function place(i,jump){const w=words[i];if(!w||(i===cur&&w.classList.contains('o
  if(!o||o.s!==w.s||jump||!w.classList.contains('near')){document.querySelectorAll('.near').forEach(e=>e.classList.remove('near'));for(let k=i;k>=0&&words[k].s===w.s;k--)words[k].classList.add('near');for(let k=i;k<words.length&&words[k].s===w.s;k++)words[k].classList.add('near')}
  cur=i;w.classList.add('on');store('at-'+book.id,i);store('pg-'+book.id,book.segments[w.c]?.page||1);if($('#reader').hidden)return;if(moved)ruler();
  const y=w.getBoundingClientRect().top;if(jump||y<innerHeight*.17||y>innerHeight*.52)scrollTo({top:scrollY+y-innerHeight*.3,behavior:jump?'auto':'smooth'})}
-function ui(){document.body.classList.toggle('playing',want);$('#play use').setAttribute('href',want?'#i-pause':'#i-play');$('#play').setAttribute('aria-label',want?'עצור':'הקרא');$('#rate').textContent=$('#speed').textContent=rate.toFixed(1)+'×';$('#speed').setAttribute('aria-label','מהירות '+rate.toFixed(1));$('#step').setAttribute('aria-pressed',step);$('#voice').textContent=voice==='f'?'נשי':'גברי';$('#cite').textContent=cite?'מוקראים':'מדולגים';$('#lag').textContent=(lag>0?'+':'')+lag.toFixed(2)+' s';document.documentElement.style.setProperty('--size',size+'px')}
+function ui(){document.body.classList.toggle('playing',want);for(const b of ['#play','#eplay']){$(b+' use').setAttribute('href',want?'#i-pause':'#i-play');$(b).setAttribute('aria-label',want?'עצור':'הקרא')}$('#rate').textContent=$('#speed').textContent=rate.toFixed(1)+'×';$('#speed').setAttribute('aria-label','מהירות '+rate.toFixed(1));$('#step').setAttribute('aria-pressed',step);$('#voice').textContent=voice==='f'?'נשי':'גברי';$('#cite').textContent=cite?'מוקראים':'מדולגים';$('#lag').textContent=(lag>0?'+':'')+lag.toFixed(2)+' s';document.documentElement.style.setProperty('--size',size+'px')}
 function stop(){if($('#status').textContent.startsWith('מכין את'))say('');want=false;single=null;hungry=false;clearTimeout(gap);a.pause();ui()}
 const SILENCE='data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';
 async function playFrom(i,one){if(!words[i])return;clearTimeout(gap);a.pause();want=true;single=null;hungry=false;place(i);ui();const me=++turn,c=words[i].c;let m;
@@ -283,7 +303,9 @@ async function atEnd(){if(book.pages.length&&book.pages.some(p=>p.state==='error
  if(book.tail){try{const n=book.segments.length,r=await post(`book/${book.id}/flush`);if(!book||book.id!==r.id||!want)return;hungry=r.segments.length>n;update(r);if(r.segments.length>n)return}catch(e){stop();fail(e);return}}
  stop();say('סוף העמודים. להוספת עמודים: הסמל משמאל למטה.',6000)}
 a.onended=()=>{if(!want||seg<0)return;if(single!==null)return stop();const n=first[seg+1];if(n===undefined)atEnd();else document.hidden&&!step?playFrom(n):gap=setTimeout(()=>want&&playFrom(n),step?600:120)};
-$('#play').onclick=()=>{if(want){turn++;say('');stop()}else playFrom(cur>=words.length-1?0:cur)};
+$('#play').onclick=()=>{if(want){turn++;say('');stop()}else playFrom(cur>=words.length-1?0:cur);if(side.matches)tools(false)};$('#eplay').onclick=()=>$('#play').click();$('#edots').onclick=()=>{tools(true);$('#play').focus({preventScroll:true})};
+// Turning the phone lays the text out anew: come back to the same word.
+side.onchange=()=>{tools(false);if(book&&!$('#reader').hidden)requestAnimationFrame(()=>place(cur,true))};
 $('#again').onclick=()=>{let i=cur;const s=words[i]?.s;while(i>0&&words[i-1].s===s)i--;if(cur-i<3&&i>0){const q=words[i-1].s;i--;while(i>0&&words[i-1].s===q)i--}playFrom(i)};
 const pace=d=>{rate=Math.min(3,Math.max(.4,Math.round((rate+d)*10)/10));store('rate',rate);a.defaultPlaybackRate=a.playbackRate=rate;ui()};$('#slow').onclick=()=>pace(-.1);$('#fast').onclick=()=>pace(.1);
 $('#step').onclick=()=>{step=!step;store('step',step?1:0);ui();if(want)playFrom(cur)};
@@ -327,7 +349,7 @@ async function sendChat(t){t=t.trim().slice(0,2000);if(!t||thinking)return;const
  try{const state=await appState(),r=await CHAT.ask(chat,state);if(chat.includes(mine)){m={text:r.reply};const did=[];for(const x of r.actions){try{const d=Object.hasOwn(DO,x.name)&&await DO[x.name](x.value);if(d)did.push(d)}catch(e){note('chat action '+x.name+': '+e.message)}}if(did.length)m.did=did;if(r.request)Object.assign(m,hand(r.request,state))}}
  catch(e){note('chat: '+e.message);const state=await appState();m={text:e.message+(/[.?!]$/.test(e.message)?'':'.')+' בינתיים אפשר להעביר את מה שכתבת ישירות ל-Claude.',...hand({title:t.split(/\s+/).slice(0,8).join(' '),details:chat.filter(x=>x.me).slice(-4).map(x=>x.text).join('\n')},state)}}
  thinking=false;if(m&&chat.includes(mine))chat.push(m);keepChat();drawChat()}
-document.querySelectorAll('.talk').forEach(b=>b.onclick=()=>{drawChat();$('#chat').showModal();$('#said').focus();$('#said').scrollTop=1e9});
+document.querySelectorAll('.talk:not(#focus)').forEach(b=>b.onclick=()=>{drawChat();$('#chat').showModal();$('#said').focus();$('#said').scrollTop=1e9});
 $('#chatclose').onclick=()=>$('#chat').close();$('#chat').onclick=e=>{if(e.target===$('#chat'))$('#chat').close()};$('#chatclear').onclick=()=>{chat.length=0;keepChat();drawChat()};
 $('#askform').onsubmit=e=>{e.preventDefault();const v=$('#ask').value;if(!v.trim()||thinking)return;$('#ask').value='';$('#ask').style.height='';sendChat(v)};
 $('#ask').oninput=()=>{const e=$('#ask');e.style.height='auto';e.style.height=e.scrollHeight+2+'px'};$('#ask').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();$('#askform').requestSubmit()}};
@@ -340,8 +362,9 @@ sureTap($('#fixdel'),'לחץ שוב למחיקה',async()=>{const r=await post(`
 $('#manage').onclick=()=>{managing=!managing;$('#manage').textContent=managing?'סיום':'מחיקת ספרים';home()};
 let pressT,long=false;const T=$('#text');T.onpointerdown=e=>{const i=e.target.i;long=false;clearTimeout(pressT);if(i!==undefined)pressT=setTimeout(()=>{long=true;playFrom(i,true)},450)};
 T.onpointermove=e=>{if(Math.abs(e.movementX)+Math.abs(e.movementY)>6)clearTimeout(pressT)};T.onpointerup=T.onpointercancel=T.onpointerleave=()=>clearTimeout(pressT);T.oncontextmenu=e=>e.preventDefault();
-T.onclick=e=>{if(long){long=false;return}if(e.target.i!==undefined)playFrom(e.target.i)};
-onkeydown=e=>{if(e.code==='Space'&&!$('#reader').hidden&&!/BUTTON|INPUT|TEXTAREA/.test(e.target.tagName)){e.preventDefault();$('#play').click()}};
+$('#reader').onclick=e=>{if(focused()){if(!e.target.closest('button')&&e.target.i===undefined&&!held)$('#play').click();return}if(side.matches&&!e.target.closest('button,#bar,#rtop')&&(tooled||e.target.i===undefined))tools(!tooled)};let tooled=false,held=false;$('#reader').addEventListener('click',()=>{tooled=document.body.classList.contains('tools');held=long},true);      // a tap beside the words shows or hides the buttons
+T.onclick=e=>{if(long){long=false;return}if(side.matches&&tooled)return;if(e.target.i!==undefined)playFrom(e.target.i)};
+onkeydown=e=>{if(e.key==='Escape'&&focused()&&!document.querySelector('dialog[open]'))focusMode(false);if(e.code==='Space'&&!$('#reader').hidden&&!/BUTTON|INPUT|TEXTAREA/.test(e.target.tagName)){e.preventDefault();$('#play').click()}};
 const ms=navigator.mediaSession;if(ms){ms.setActionHandler('play',()=>want||playFrom(cur));ms.setActionHandler('pause',()=>{turn++;stop()});ms.setActionHandler('previoustrack',()=>$('#again').click())}
 a.addEventListener('play',()=>{if(ms&&book)ms.metadata=new MediaMetadata({title:book.title,artist:'קורא ספרים',artwork:[{src:'icon-512.png',sizes:'512x512',type:'image/png'}]})});
 ui();home();tick();
