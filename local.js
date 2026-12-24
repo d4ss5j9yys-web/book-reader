@@ -392,7 +392,7 @@ const LOCAL = (() => {
       if (per < .045 || per > .25) { note(`${m}: ${seconds.toFixed(0)} s for ${words.length} words, rejected`); last = Error('ההקראה יצאה משובשת. נסה שוב.'); continue; }
       const { starts, score } = await timing(pcm, words, voice);
       await write('files', stem, await wav(pcm, 24000));
-      await write('voices', stem, { starts, seconds, model: m, clean: 1 });
+      await write('voices', stem, { starts, seconds, model: m, clean: 1, timed: 2 });
       note(`${m}: ${words.length} words, ${seconds.toFixed(0)} s, made in ${((Date.now() - t0) / 1000).toFixed(1)} s, score ${score.toFixed(1)}`);
       return;
     }
@@ -469,6 +469,17 @@ const LOCAL = (() => {
         await write('voices', stem, { ...r, clean: 1 });
         note('pauses cleaned in an older recording');
       })().finally(() => delete jobs[stem]));
+    }
+    // English recorded before the words of English had a timing model of their own: the sound stays, only the word times are found again.
+    if (r.model && r.timed !== 2 && !hebrew(text)) {
+      await (jobs[stem] ||= (async () => {
+        const f = await read('files', stem), v = await read('voices', stem);
+        if (!f || new DataView(f).getUint32(0) !== 0x52494646) return;
+        const { starts } = await timing(new Int16Array(f, 44), text.split(/\s+/).filter(Boolean), voice);
+        await write('voices', stem, { ...v, starts, timed: 2 });
+        note('word times found again in an English recording');
+      })().finally(() => delete jobs[stem]));
+      r = await read('voices', stem);
     }
     const s = [...r.starts, r.seconds];
     return { ...r, starts: where.map(i => s[Math.min(i, s.length - 1)]), mute: where.flatMap((w, i) => w === (i + 1 < where.length ? where[i + 1] : said) ? [i] : []), file: stem };

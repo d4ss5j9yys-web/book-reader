@@ -70,12 +70,40 @@ function letters(word) {
   return w.flatMap((c, i) => /\d/.test(c) ? ['?', '?', '?'] : [c + (i === 0 ? '^' : i === w.length - 1 && 'היואעת'.includes(c) ? '$' : '')]);
 }
 
+// English has a model of its own (model.en): groups of letters that make one sound, and numbers and initials as they are spoken.
+const ONES = 'zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen'.split(' '), TENS = '_ _ twenty thirty forty fifty sixty seventy eighty ninety'.split(' ');
+const NAMES = { a: 'ay', b: 'bee', c: 'see', d: 'dee', e: 'ee', f: 'ef', g: 'jee', h: 'aych', i: 'eye', j: 'jay', k: 'kay', l: 'el', m: 'em', n: 'en', o: 'oh', p: 'pee', q: 'kyoo', r: 'ar', s: 'es', t: 'tee', u: 'yoo', v: 'vee', w: 'dubleyoo', x: 'eks', y: 'wy', z: 'zee' };
+function number(n) {
+  const h = Math.floor(n / 100), t = n % 100;
+  if (n < 20) return ONES[n];
+  if (n < 100) return TENS[Math.floor(n / 10)] + (n % 10 ? ONES[n % 10] : '');
+  if ((n >= 1100 && n < 2000) || (n >= 2010 && n < 2100)) return number(h) + (t ? (t < 10 ? 'oh' : '') + number(t) : 'hundred');
+  if (n < 1000) return ONES[h] + 'hundred' + (t ? number(t) : '');
+  if (n < 1e6) return number(Math.floor(n / 1000)) + 'thousand' + (n % 1000 ? number(n % 1000) : '');
+  return 'onemillion';
+}
+function sounds(word) {
+  const out = [];
+  word = word.replace(/(?<=\d),(?=\d{3})/g, '');
+  for (const m of word.matchAll(/\d+|[A-Za-z]+(?:['’][a-z]+)?/g)) {
+    let w = m[0];
+    if (/^\d/.test(w)) w = w[0] === '0' || w.length > 6 || word[m.index - 1] === '.' ? [...w].map(c => ONES[c]).join('') : number(+w);
+    else if (w.length > 1 && w === w.toUpperCase() && !/[AEIOUY]/.test(w)) w = [...w.toLowerCase()].map(c => NAMES[c] || '').join('');
+    w = w.replace(/['’]/g, '').toLowerCase().replace(/^wr/, 'r').replace(/^kn/, 'n');
+    if (/[aeiouy].*[^aeiouy]e$/.test(w)) w = w.slice(0, -1); else if (/[aeiouy].*[^aeiouytd]ed$/.test(w)) w = w.slice(0, -2) + 'd';
+    const u = (w.match(/tion|sion|tch|igh|sh|ch|th|ph|wh|ck|ng|qu|ee|ea|oo|ou|ow|oi|oy|ai|ay|au|aw|ew|ie|er|ar|or|ir|ur|([bdfglmnprst])\1|[a-z]/g) || []).map(x => x[0] !== x[1] || x === 'ee' || x === 'oo' ? x : x[0]);
+    u.forEach((c, i) => out.push(c + (c.length > 1 ? '' : !i ? '^' : i === u.length - 1 ? '$' : '')));
+  }
+  return out.length ? out : ['?'];
+}
+const english = words => { const t = words.join(''); return (t.match(/[A-Za-z]/g) || []).length > (t.match(/[א-ת]/g) || []).length; };
+
 function times(pcm, words, voice) {
-  const { F, T, D } = features(to16k(pcm)), M = model[voice];
+  const en = english(words), { F, T, D } = features(to16k(pcm)), M = en ? model.en : model[voice], units = en ? sounds : letters;
   const names = ['_'], first = [], skip = [1];
   for (const w of words) {
     first.push(names.length);
-    for (const l of letters(w)) for (let k = 0; k < K; k++) { names.push(l + k); skip.push(0); }
+    for (const l of units(w)) for (let k = 0; k < K; k++) { names.push(l + k); skip.push(0); }
     names.push('_'); skip.push(1);
   }
   const keys = [...new Set(names)], at = new Map(keys.map((k, i) => [k, i])), id = Uint16Array.from(names, n => at.get(n)), S = names.length, Q = keys.length;
