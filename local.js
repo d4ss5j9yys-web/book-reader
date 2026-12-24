@@ -1,9 +1,9 @@
 // Everything the Mac did, done on the phone: books and recordings live in this browser (IndexedDB); only Google is contacted.
-// The screen (reader.html) talks to LOCAL.api with the same addresses it uses for the Mac's server.
+// The screen (index.html) talks to LOCAL.api with the same addresses it uses for the Mac's server.
 const LOCAL = (() => {
   const BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
-  // By measured accuracy on Hebrew pages; the first three share the load. Each model has its own free daily quota.
-  const BEST = ['gemini-helium', 'gemini-4-helium', 'gemini-4-hydrogen'];
+  // By measured accuracy on Hebrew pages; the first two share the load. Each model has its own free daily quota.
+  const BEST = ['gemini-helium', 'gemini-4-hydrogen'];
   const OCR = ['gemini-3-flash-preview', 'gemini-3.8-flash', 'gemini-3.5-flash', 'gemini-3.6-flash', 'gemini-3.7-flash', 'gemini-3.1-flash-lite'], WEAK = ['gemini-3.1-flash-lite'];
   const TTS = ['gemini-3.8-flash-tts', 'gemini-3.1-flash-tts-preview', 'gemini-3.8-flash-lite-tts', 'gemini-2.5-flash-preview-tts'];
   const LIVE = 'gemini-3.1-flash-live-preview', LIVE_URL = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent';
@@ -124,7 +124,8 @@ const LOCAL = (() => {
   const view = b => ({
     id: b.id, title: b.title || 'ספר חדש', rev: b.rev || 0, tail: b.tail,
     segments: b.segments.map(s => ({ ...s, paras: s.paras.map(shown), heads: s.paras.flatMap((p, i) => p.startsWith('# ') ? [i] : []) })),
-    pages: b.pages.map(p => ({ id: p.id, state: p.state, error: p.error, weak: WEAK.includes(p.source), again: !!p.again, photo: !!p.photo })),
+    held: resting() ? hold.why : '',
+    pages: b.pages.map(p => ({ id: p.id, state: p.state, error: p.error, weak: WEAK.includes(p.source), again: !!p.again, photo: !!(p.photo || p.pdf), pdf: p.pdf ? p.n : 0, empty: p.state === 'ok' && !p.text })),
   });
   function clean(text) {
     const out = [];
@@ -137,15 +138,16 @@ const LOCAL = (() => {
   }
 
   // ---------- Google ----------
-  const key = v => v === undefined ? localStorage.getItem('key') || '' : localStorage.setItem('key', v);
+  const key = v => { if (v === undefined) return localStorage.getItem('key') || ''; localStorage.setItem('key', v); hold = null; pump(); };
   const blocked = JSON.parse(localStorage.getItem('blocked') || '{}'), free = m => (blocked[m] || 0) < Date.now();
   const block = (m, ms) => { blocked[m] = Date.now() + ms; localStorage.setItem('blocked', JSON.stringify(blocked)); };
   const NOKEY = 'חסר מפתח של Google. הדבק אותו במסך הראשי.', NOQUOTA = 'המכסה היומית החינמית נגמרה. היא מתחדשת בסביבות 10:00 בבוקר.', NONET = 'אין חיבור לאינטרנט';
   async function ask(m, body, signal) {
-    let r, d;
+    let r, d = {};
     try {
       r = await fetch(`${BASE}/${m}:generateContent`, { method: 'POST', signal, headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key() }, body: JSON.stringify(body) });
-      d = await r.json();
+      const t = await r.text();
+      try { d = JSON.parse(t); } catch {}                                        // a passing fault at Google answers with a web page, not with data
     } catch (e) { throw signal.aborted ? e : oops(NONET, { offline: 1 }); }
     if (r.ok) {
       const parts = (d.candidates?.[0]?.content?.parts || []).filter(p => !p.thought);
@@ -224,6 +226,14 @@ const LOCAL = (() => {
   }
   let turn = 0, active = 0;
   const line = [], later = new Set;
+  // Out of quota, or no working key: the pages wait in line and go on by themselves.
+  let hold = null;
+  const resting = () => hold && Date.now() < hold.until;
+  function rest(e) {
+    const until = e.fatal ? Infinity : Math.max(Date.now() + 15e3, Math.min(...[...BEST, ...OCR].map(m => blocked[m] || 0)));
+    hold = { until, why: e.quota && until - Date.now() < 6e5 ? 'Google עמוס. ממשיך לבד בעוד רגע.' : e.message };
+  }
+  const pdfPage = (p, max) => PDF.picture(p.pdf, () => read('files', p.pdf), p.n, max);
   async function readPhoto(blob) {
     const images = await pagesOf(blob), k = turn++ % BEST.length, t0 = Date.now();
     const data = await Promise.all(images.map(b64));
@@ -234,17 +244,24 @@ const LOCAL = (() => {
   }
   const queueRead = (b, p) => { line.push([b, p]); pump(); };
   async function pump() {
-    if (active >= 3 || !line.length) return;
+    if (active >= 3 || !line.length || resting()) return;
     active++;
-    const [b, p] = line.shift(), again = p.again;
+    const [[b, p]] = line.splice(Math.max(0, line.findIndex(([, p]) => !p.pdf)), 1), again = p.again;      // a photo just taken goes before a long file
     try {
       if (!b.pages.includes(p)) return;
       if (!again) p.state = 'work';
       let r, error = null, offline = false;
       try {
-        r = await readPhoto(new Blob([await read('files', p.id)], { type: 'image/jpeg' }));
-        if (!r.text) error = 'לא נמצא טקסט קריא. כדאי לצלם שוב, ישר מלמעלה ובאור טוב';
-      } catch (e) { offline = !!e.offline; error = e.fatal || e.quota ? e.message : 'הזיהוי לא הצליח'; note('page failed: ' + e.message); }
+        const image = p.pdf ? await pdfPage(p) : { blob: new Blob([await read('files', p.id)], { type: 'image/jpeg' }) };
+        r = image.blank ? { text: '', source: 'pdf' } : await readPhoto(image.blob);
+        if (!r.text && !p.pdf) error = 'לא נמצא טקסט קריא. כדאי לצלם שוב, ישר מלמעלה ובאור טוב';
+      } catch (e) {
+        note('page failed: ' + e.message);
+        if (!b.pages.includes(p)) return;
+        if (e.fatal || e.quota) { rest(e); if (!again) p.state = 'wait'; line.unshift([b, p]); return; }
+        if (p.pdf && !e.offline && (p.tries = (p.tries || 0) + 1) < 3) { if (!again) p.state = 'wait'; setTimeout(queueRead, 2e4 * p.tries, b, p); return; }      // one stuck page would stop a whole file
+        offline = !!e.offline; error = 'הזיהוי לא הצליח';
+      }
       if (!b.pages.includes(p)) return;
       if (offline) { if (!again) p.state = 'wait'; later.add(() => queueRead(b, p)); return; }        // photographed with no reception: goes on by itself later
       delete p.again;
@@ -255,7 +272,7 @@ const LOCAL = (() => {
       if (!before && b.segments.length) narrated(b, 0, b.voice || 'f', true).catch(() => {});
     } finally { active--; pump(); }
   }
-  const resume = () => { if (document.hidden || !navigator.onLine) return; const l = [...later]; later.clear(); l.forEach(f => f()); };
+  const resume = () => { if (document.hidden || !navigator.onLine) return; const l = [...later]; later.clear(); l.forEach(f => f()); for (let i = 0; i < 3; i++) pump(); };
   addEventListener('online', resume); document.addEventListener('visibilitychange', resume); setInterval(resume, 8000);
 
   // ---------- voice ----------
@@ -444,7 +461,15 @@ const LOCAL = (() => {
     let n = 0, error;
     const one = async () => { while (n < x.total && !error) { const i = n++; try { x.seconds += (await narrated(b, i, voice, skip)).seconds; x.done++; } catch (e) { error = e; } } };
     await Promise.all([one(), one()]);
-    if (error) Object.assign(x, { state: 'error', error: `${x.done} מתוך ${x.total} קטעים מוכנים ושמורים. ${error.message}` }); else x.state = 'ready';
+    if (error) Object.assign(x, { state: 'error', error: `${x.done} מתוך ${x.total} קטעים מוכנים ושמורים. ${error.message}` }); else delete all[b.id];
+  }
+  // What is really recorded in this voice, counted from the recordings themselves.
+  async function prepared(b, voice, skip) {
+    const mine = IDBKeyRange.bound(b.id + '_', b.id + '_\uffff'), [keys, list] = await Promise.all([tx('voices', 'readonly', o => o.getAllKeys(mine)), tx('voices', 'readonly', o => o.getAll(mine))]), have = new Map(keys.map((k, i) => [k, list[i]]));
+    let done = 0, seconds = 0, words = 0;
+    for (const s of b.segments) { const t = speech(s.paras, skip).text, r = have.get(`${b.id}_${hash(t)}_${voice}`); words += count(t); if (r) { done++; seconds += r.seconds; } }
+    const total = b.segments.length;
+    return { state: total && done === total ? 'ready' : done ? 'part' : 'none', done, total, seconds, words, missing: !!b.tail || b.pages.some(p => p.state !== 'ok') };
   }
 
   // ---------- the addresses the screen uses ----------
@@ -454,7 +479,7 @@ const LOCAL = (() => {
     for (const k of await keysOf('books')) {
       const b = books[k] = await read('books', k);
       for (const p of b.pages) if (p.again || p.state === 'wait' || p.state === 'work') {          // closed in the middle: go on
-        if (p.photo) queueRead(b, p); else Object.assign(p, { state: 'error', error: 'הצילום לא נשמר. צלם שוב.' });
+        if (p.photo || p.pdf) queueRead(b, p); else Object.assign(p, { state: 'error', error: 'הצילום לא נשמר. צלם שוב.' });
       }
     }
     navigator.storage?.persist?.();
@@ -475,19 +500,34 @@ const LOCAL = (() => {
       case 'slots': {
         const l = [...Array(+q.get('n'))].map(() => ({ id: rid(), state: 'wait', text: '' }));
         b.pages.push(...l);
-        await save(b);
+        try { await save(b); } catch (e) { b.pages = b.pages.filter(p => !l.includes(p)); throw e; }
         return { slots: l.map(p => p.id), book: view(b) };
+      }
+      case 'pdf': {
+        const id = `${b.id}_pdf_${rid()}`, bytes = await o.body.arrayBuffer(), text = await PDF.texts(id, async () => bytes.slice(0), o.progress), first = !b.segments.length;
+        const l = text.map((t, i) => ({ id: rid(), pdf: id, n: i + 1, state: t === null ? 'wait' : 'ok', text: t === null ? '' : clean(t), source: 'pdf' }));
+        await write('files', id, bytes);
+        if (!books[b.id]) { await drop('files', id); throw Error('הספר נמחק'); }
+        b.pages.push(...l);
+        b.title ||= (q.get('name') || '').replace(/\.pdf$/i, '').replace(/_+/g, ' ').trim().slice(0, 80);
+        try { await settle(b); } catch (e) { b.pages = b.pages.filter(p => !l.includes(p)); await drop('files', id); await rebuild(b).catch(() => {}); throw e; }
+        note(`pdf: ${l.length} pages, ${l.filter(p => p.state === 'wait').length} to read from pictures`);
+        for (const p of l) if (p.state === 'wait') queueRead(b, p);
+        if (first && b.segments.length) narrated(b, 0, b.voice || 'f', true).catch(() => {});
+        return view(b);
       }
       case 'flush': await settle(b, true); return view(b);
       case 'title': b.title = o.body.trim().slice(0, 80) || b.title; await save(b); return view(b);
       case 'say': return narrated(b, +s[3], s[4], skip);
       case 'export':
         if (post && all[b.id]?.state !== 'voice') { if (b.tail) await settle(b, true); prepareAll(b, q.get('voice'), skip); }
-        return { ...(all[b.id] || { state: 'none' }) };
+        if (!post && all[b.id]?.state === 'error') { const x = all[b.id]; delete all[b.id]; return x; }
+        return all[b.id] ? { ...all[b.id] } : prepared(b, q.get('voice'), skip);
       case 'remove':
         delete books[b.id];
         await drop('books', b.id);
         for (const p of b.pages) await drop('files', p.id);
+        delete all[b.id];
         for (const st of ['files', 'voices']) for (const k of await keysOf(st)) if (String(k).startsWith(b.id + '_')) await drop(st, k);
         return {};
     }
@@ -500,28 +540,36 @@ const LOCAL = (() => {
         if (t && t !== p.text) { Object.assign(p, { text: t, source: 'hand' }); await rebuild(b); }
         return view(b);
       }
+      case 'lost':                                                                // the photo could not be saved
+        if (!p.photo && !p.pdf) { Object.assign(p, { state: 'error', error: 'הצילום לא נשמר. צלם שוב.' }); await save(b).catch(() => {}); }
+        return view(b);
       case 'remove': case 'skip': b.pages.splice(b.pages.indexOf(p), 1); await drop('files', p.id); await rebuild(b); return view(b);
       case 'retry':
-        if (!p.photo) p.error = 'הצילום לא נשמר. צלם שוב.';
+        if (!p.photo && !p.pdf) p.error = 'הצילום לא נשמר. צלם שוב.';
         else if (p.state === 'ok' && !p.again) { p.again = true; queueRead(b, p); }
         else if (p.state === 'error') { Object.assign(p, { state: 'wait', error: null }); queueRead(b, p); }
         return view(b);
     }
     await write('files', p.id, await o.body.arrayBuffer());                    // a photo
     p.photo = true;
-    if (p.state === 'ok') p.again = true;
+    delete p.pdf;
+    if (p.state === 'ok') p.again = true; else Object.assign(p, { state: 'wait', error: null });
     await save(b);
-    queueRead(b, p);
+    if (!line.some(([, x]) => x === p)) queueRead(b, p);
     return view(b);
   }
   async function link(id, type) { const f = await read('files', id); if (!f) throw Error('הקובץ לא נמצא בטלפון'); return URL.createObjectURL(new Blob([f], { type })); }
+  async function photo(id) {
+    const p = Object.values(books).flatMap(b => b.pages).find(p => p.id === id);
+    return p?.pdf ? URL.createObjectURL((await pdfPage(p, 1600)).blob) : link(id, 'image/jpeg');
+  }
   async function check(k) {
     let r;
     try { r = await fetch(BASE + '?pageSize=1', { headers: { 'x-goog-api-key': k } }); } catch { throw Error(NONET); }
     if (!r.ok) throw Error('Google לא מקבלת את המפתח הזה. ודא שהעתקת את כולו.');
   }
   return {
-    api, note, notes, key, check, audio: id => link(id, 'audio/wav'), photo: id => link(id, 'image/jpeg'),
+    api, note, notes, key, check, audio: id => link(id, 'audio/wav'), photo,
     used: async () => (await navigator.storage?.estimate?.())?.usage || 0, test: { polish, pauses, hash, speech, split, clean, timing, pagesOf, settle, blocked, wav, write, books },
   };
 })();
