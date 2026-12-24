@@ -2,15 +2,27 @@
 // A page that holds real text gives it at once; a scanned page is turned into a picture and read like a photo.
 const PDF = (() => {
   let lib, last = {};
-  const load = () => lib ||= import('./pdf/pdf.min.js').then(l => { l.GlobalWorkerOptions.workerSrc = new URL('pdf/pdf.worker.min.js', document.baseURI).href; return l; }).catch(() => { lib = null; throw Error('רכיב ה-PDF לא נטען. נסה שוב.'); });
-  async function parse(data) {
-    const l = await load();
-    try { return await l.getDocument({ data: new Uint8Array(data), wasmUrl: new URL('pdf/', document.baseURI).href, verbosity: 0 }).promise; }
-    catch (e) { throw Error(e.name === 'PasswordException' ? 'הקובץ מוגן בסיסמה, ואי אפשר לפתוח אותו כאן.' : 'הקובץ לא נפתח. אולי הוא פגום או שאינו PDF.'); }
+  Promise.withResolvers ||= function () { let resolve, reject; const promise = new this((a, b) => { resolve = a; reject = b; }); return { promise, resolve, reject }; };      // iPhones before iOS 17.4
+  const within = (p, ms) => { let t; return Promise.race([p, new Promise((_, no) => { t = setTimeout(() => no(Error('הקובץ לא הגיב בזמן. סגור את האפליקציה, פתח שוב ונסה.')), ms); })]).finally(() => clearTimeout(t)); };
+  const load = () => lib ||= import('./pdf/pdf.min.js').then(l => { l.GlobalWorkerOptions.workerSrc = new URL('pdf/worker.js', document.baseURI).href; return l; }).catch(e => { lib = null; throw Error('רכיב ה-PDF לא נטען. נסה שוב.', { cause: e }); });
+  // source: { size, read(from, to) }. A large file is read piece by piece, because a phone closes a page that holds all of it in memory.
+  async function parse(source) {
+    const l = await load(), o = { wasmUrl: new URL('pdf/', document.baseURI).href, verbosity: 0 };
+    let broken;
+    if (source.size < 6e6) o.data = await source.read(0, source.size);
+    else {
+      const range = new l.PDFDataRangeTransport(source.size, await source.read(0, 65536));
+      broken = new Promise((_, no) => { range.requestDataRange = (a, b) => source.read(a, Math.min(b, source.size)).then(u => range.onDataRange(a, u), no); });
+      broken.catch(() => {});
+      Object.assign(o, { range, rangeChunkSize: 262144, disableAutoFetch: true, disableStream: true });
+    }
+    const task = l.getDocument(o);
+    try { return await within(broken ? Promise.race([task.promise, broken]) : task.promise, 6e4); }
+    catch (e) { task.destroy().catch(() => {}); throw Error(e.name === 'PasswordException' ? 'הקובץ מוגן בסיסמה, ואי אפשר לפתוח אותו כאן.' : e.name === 'InvalidPDFException' ? 'הקובץ לא נפתח. אולי הוא פגום או שאינו PDF.' : 'ה-PDF לא נפתח באפליקציה. אפשר לספר על זה לגנן (הנבט למעלה).', { cause: e }); }
   }
   // One open file at a time: a scanned book is large.
-  function open(id, bytes) {
-    if (last.id !== id) { const old = last.doc; last = { id, doc: bytes().then(parse) }; last.doc.catch(() => { if (last.id === id) last = {}; }); old?.then(d => d.loadingTask.destroy()).catch(() => {}); }
+  function open(id, source) {
+    if (last.id !== id) { const old = last.doc; last = { id, doc: source().then(parse) }; last.doc.catch(() => { if (last.id === id) last = {}; }); old?.then(d => d.loadingTask.destroy()).catch(() => {}); }
     return last.doc;
   }
   async function picture(doc, n, max = 2600) {
@@ -131,5 +143,5 @@ const PDF = (() => {
   // One job at a time, so that no file is closed while a page of it is being drawn.
   let chain = Promise.resolve();
   const alone = f => { const p = chain.then(f); chain = p.catch(() => {}); return p; };
-  return { texts: (id, bytes, progress) => alone(async () => texts(await open(id, bytes), progress)), picture: (id, bytes, n, max) => alone(async () => picture(await open(id, bytes), n, max)) };
+  return { texts: (id, source, progress) => alone(async () => texts(await open(id, source), progress)), picture: (id, source, n, max) => alone(async () => within(picture(await open(id, source), n, max), 6e4)) };
 })();

@@ -141,7 +141,7 @@ const LOCAL = (() => {
   const key = v => { if (v === undefined) return localStorage.getItem('key') || ''; localStorage.setItem('key', v); hold = null; pump(); };
   const blocked = JSON.parse(localStorage.getItem('blocked') || '{}'), free = m => (blocked[m] || 0) < Date.now();
   const block = (m, ms) => { blocked[m] = Date.now() + ms; localStorage.setItem('blocked', JSON.stringify(blocked)); };
-  const NOKEY = 'חסר מפתח של Google. הדבק אותו במסך הראשי.', NOQUOTA = 'המכסה היומית החינמית נגמרה. היא מתחדשת בסביבות 10:00 בבוקר.', NONET = 'אין חיבור לאינטרנט';
+  const BUSY = 'Google עמוס כרגע. נסה שוב בעוד דקה.', NOKEY = 'חסר מפתח של Google. הדבק אותו במסך הראשי.', NOQUOTA = 'המכסה היומית החינמית נגמרה. היא מתחדשת בסביבות 10:00 בבוקר.', NONET = 'אין חיבור לאינטרנט';
   async function ask(m, body, signal) {
     let r, d = {};
     try {
@@ -170,7 +170,7 @@ const LOCAL = (() => {
       const next = () => {
         clearTimeout(timer);
         const m = queue.shift();
-        if (!m) { if (!running) end(no, models.some(free) ? Error('Google עמוס כרגע. נסה שוב בעוד דקה.') : oops(NOQUOTA, { quota: 1 })); return; }
+        if (!m) { if (!running) end(no, models.some(free) ? Error(BUSY) : oops(models.some(m => blocked[m] < Date.now() + 9e4) ? BUSY : NOQUOTA, { quota: 1 })); return; }
         running++;
         timer = setTimeout(next, patience);
         ask(m, body, all.signal).then(parts => end(ok, { m, parts }), e => {
@@ -233,7 +233,25 @@ const LOCAL = (() => {
     const until = e.fatal ? Infinity : Math.max(Date.now() + 15e3, Math.min(...[...BEST, ...OCR].map(m => blocked[m] || 0)));
     hold = { until, why: e.quota && until - Date.now() < 6e5 ? 'Google עמוס. ממשיך לבד בעוד רגע.' : e.message };
   }
-  const pdfPage = (p, max) => PDF.picture(p.pdf, () => read('files', p.pdf), p.n, max);
+  // A PDF is kept in pieces, so that no step holds the whole file in memory.
+  const PIECE = 2 ** 21;
+  async function keepPdf(id, file) {
+    for (let i = 0; i * PIECE < file.size; i++) await write('files', `${id}.${i}`, await file.slice(i * PIECE, (i + 1) * PIECE).arrayBuffer());
+    await write('files', id, { size: file.size });
+  }
+  const dropPdf = async id => { for (const k of await keysOf('files')) if (k === id || String(k).startsWith(id + '.')) await drop('files', k); };
+  async function pdfFile(id) {
+    const f = await read('files', id), near = new Map;
+    if (!f) throw Error('הקובץ לא נמצא בטלפון');
+    if (f instanceof ArrayBuffer) return { size: f.byteLength, read: async (a, b) => new Uint8Array(f.slice(a, b)) };      // kept whole by an earlier version
+    const piece = i => { if (!near.has(i)) { near.set(i, read('files', `${id}.${i}`)); if (near.size > 4) near.delete(near.keys().next().value); } return near.get(i); };
+    return { size: f.size, read: async (a, b) => {
+      const out = new Uint8Array(b - a);
+      for (let i = Math.floor(a / PIECE); i * PIECE < b; i++) { const p = new Uint8Array(await piece(i)), s = i * PIECE; out.set(p.subarray(Math.max(0, a - s), Math.min(p.length, b - s)), Math.max(0, s - a)); }
+      return out;
+    } };
+  }
+  const pdfPage = (p, max) => PDF.picture(p.pdf, () => pdfFile(p.pdf), p.n, max);
   async function readPhoto(blob) {
     const images = await pagesOf(blob), k = turn++ % BEST.length, t0 = Date.now();
     const data = await Promise.all(images.map(b64));
@@ -504,13 +522,14 @@ const LOCAL = (() => {
         return { slots: l.map(p => p.id), book: view(b) };
       }
       case 'pdf': {
-        const id = `${b.id}_pdf_${rid()}`, bytes = await o.body.arrayBuffer(), text = await PDF.texts(id, async () => bytes.slice(0), o.progress), first = !b.segments.length;
+        const id = `${b.id}_pdf_${rid()}`, first = !b.segments.length;
+        let text;
+        try { await keepPdf(id, o.body); text = await PDF.texts(id, () => pdfFile(id), o.progress); } catch (e) { await dropPdf(id).catch(() => {}); throw e; }
         const l = text.map((t, i) => ({ id: rid(), pdf: id, n: i + 1, state: t === null ? 'wait' : 'ok', text: t === null ? '' : clean(t), source: 'pdf' }));
-        await write('files', id, bytes);
-        if (!books[b.id]) { await drop('files', id); throw Error('הספר נמחק'); }
+        if (!books[b.id]) { await dropPdf(id); throw Error('הספר נמחק'); }
         b.pages.push(...l);
         b.title ||= (q.get('name') || '').replace(/\.pdf$/i, '').replace(/_+/g, ' ').trim().slice(0, 80);
-        try { await settle(b); } catch (e) { b.pages = b.pages.filter(p => !l.includes(p)); await drop('files', id); await rebuild(b).catch(() => {}); throw e; }
+        try { await settle(b); } catch (e) { b.pages = b.pages.filter(p => !l.includes(p)); await dropPdf(id).catch(() => {}); await rebuild(b).catch(() => {}); throw e; }
         note(`pdf: ${l.length} pages, ${l.filter(p => p.state === 'wait').length} to read from pictures`);
         for (const p of l) if (p.state === 'wait') queueRead(b, p);
         if (first && b.segments.length) narrated(b, 0, b.voice || 'f', true).catch(() => {});
@@ -563,13 +582,15 @@ const LOCAL = (() => {
     const p = Object.values(books).flatMap(b => b.pages).find(p => p.id === id);
     return p?.pdf ? URL.createObjectURL((await pdfPage(p, 1600)).blob) : link(id, 'image/jpeg');
   }
+  const TALK = ['gemini-3.8-flash', 'gemini-3.7-flash', 'gemini-3.6-flash', 'gemini-3.5-flash', 'gemini-3-flash-preview', 'gemini-3.1-flash-lite'];      // not the models that read pages best
+  const talk = async body => (await gemini(TALK, body, 15e3, 6e4)).parts.map(p => p.text || '').join('');
   async function check(k) {
     let r;
     try { r = await fetch(BASE + '?pageSize=1', { headers: { 'x-goog-api-key': k } }); } catch { throw Error(NONET); }
     if (!r.ok) throw Error('Google לא מקבלת את המפתח הזה. ודא שהעתקת את כולו.');
   }
   return {
-    api, note, notes, key, check, audio: id => link(id, 'audio/wav'), photo,
+    api, note, notes, key, check, talk, audio: id => link(id, 'audio/wav'), photo,
     used: async () => (await navigator.storage?.estimate?.())?.usage || 0, test: { polish, pauses, hash, speech, split, clean, timing, pagesOf, settle, blocked, wav, write, books },
   };
 })();

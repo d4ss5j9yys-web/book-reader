@@ -37,7 +37,13 @@ h1{font:700 36px/1.15 var(--book);margin:0 0 22px;overflow-wrap:anywhere}
 #cont{position:fixed;inset:auto 20px calc(env(safe-area-inset-bottom) + 18px);max-width:34em;margin:auto;min-height:76px;border:0;border-radius:22px;background:var(--deep);color:var(--deepon);justify-content:space-between;padding:10px 20px 10px 12px;text-align:start;gap:14px}
 #cont span{min-width:0}#cont b{display:block;font-weight:500;font-size:18px;overflow:hidden;text-overflow:ellipsis}#cont small{font-size:14px;color:var(--deepsoft)}#cont i{width:54px;height:54px;border-radius:27px;background:var(--deepon);color:#26331f;display:flex;align-items:center;justify-content:center;flex:none}
 @media(prefers-color-scheme:dark){#cont i{background:var(--act)}}
-.tiles{display:flex;gap:10px}.tile{flex:1 1 0;min-height:96px;border-radius:20px;background:var(--page);display:flex;flex-direction:column;gap:8px;align-items:center;justify-content:center;text-align:center;cursor:pointer;font-weight:500;font-size:16px;padding:10px 4px;line-height:1.2;position:relative}.tile svg{color:var(--act)}
+.talk{border:0;width:44px;height:44px;min-height:44px;padding:0;border-radius:22px;color:var(--soft);flex:none}
+#chat{height:min(86vh,46em);max-height:calc(92vh - var(--kb,0px));margin-bottom:var(--kb,0px);flex-direction:column;padding-bottom:calc(14px + env(safe-area-inset-bottom))}#chat[open]{display:flex}
+#chat header{display:flex;align-items:center;justify-content:space-between;gap:8px}#chat h2{margin:0}#said{flex:1;overflow-y:auto;overscroll-behavior:contain;padding:12px 0;display:flex;flex-direction:column;gap:10px}
+.msg{max-width:88%;padding:11px 15px;border-radius:18px;white-space:pre-wrap;overflow-wrap:anywhere;unicode-bidi:plaintext;align-self:flex-start;background:var(--strip);border-start-start-radius:6px}.msg.me{align-self:flex-end;background:var(--act);color:var(--on);border-radius:18px;border-end-end-radius:6px}.msg.wait{color:var(--soft)}
+.did{font-size:14px;color:var(--soft);align-self:flex-start;padding:0 6px}.hand{border:1px solid var(--line);border-radius:18px;padding:14px 16px;align-self:stretch}.hand b{display:block;font-weight:500}.hand p{margin:6px 0 12px;font-size:15px;color:var(--soft);white-space:pre-wrap;overflow-wrap:anywhere}.hand .row{justify-content:flex-start}.hand a,.hand button{min-height:44px;font-size:16px;text-decoration:none}
+#ideas{display:flex;flex-wrap:wrap;gap:8px}#ideas button{min-height:44px;font-size:15px}#askform{display:flex;gap:8px;align-items:flex-end}#ask{flex:1;min-width:0;resize:none;min-height:48px;max-height:8em;padding:11px 14px;font-size:17px;line-height:1.45;border-radius:24px;background:var(--room);border-color:transparent}#askform button{width:48px;padding:0;border-radius:24px;flex:none}
+.tiles{display:flex;gap:10px}.tile{flex:1 1 0;min-height:96px;border-radius:20px;background:var(--page);display:flex;flex-direction:column;gap:8px;align-items:center;justify-content:center;text-align:center;cursor:pointer;font-weight:500;font-size:16px;padding:10px 4px;line-height:1.2;position:relative;overflow:hidden}.tile input{inset:0;width:100%;height:100%;cursor:pointer;font-size:0}.tile svg{color:var(--act)}
 dialog .tile{background:var(--room)}
 #plist{margin-top:18px;background:var(--page);border-radius:20px;padding:4px 14px}#plist:empty{display:none}
 .pg{display:grid;grid-template-columns:52px 1fr auto;gap:12px;align-items:center;border-bottom:1px solid var(--line);padding:9px 0;min-height:68px}.pg:last-child{border:0}
@@ -48,7 +54,7 @@ dialog .tile{background:var(--room)}
 .row{display:flex;gap:8px;max-width:34em;margin:0 auto;align-items:center;justify-content:space-between}.row+.row{margin-top:8px}
 #status{position:fixed;inset-inline:20px;top:calc(env(safe-area-inset-top) + 76px);z-index:9;background:var(--deep);color:var(--deepon);border-radius:18px;padding:13px 18px;max-width:34em;margin:auto}
 /* The reading screen: a white page in a green room. The frame stays still and the text moves under it. */
-#rtop{position:fixed;z-index:5;inset:0 0 auto;height:var(--top);padding:env(safe-area-inset-top) 20px 0;display:flex;align-items:center;justify-content:space-between;gap:16px;max-width:42em;margin:auto}#rtitle{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--soft);font-size:15px}
+#rtop{position:fixed;z-index:5;inset:0 0 auto;height:var(--top);padding:env(safe-area-inset-top) 20px 0;display:flex;align-items:center;justify-content:space-between;gap:16px;max-width:42em;margin:auto}#rtitle{flex:1;min-width:0;text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--soft);font-size:15px}
 #frame{position:fixed;z-index:3;pointer-events:none;inset:var(--top) max(14px,calc(50vw - 19em)) var(--foot);border-radius:22px;box-shadow:0 0 0 100vmax var(--room)}
 #page{position:relative;background:var(--page);min-height:100vh;margin:0 max(14px,calc(50vw - 19em))}
 #strip{position:absolute;inset-inline:0;top:0;background:var(--strip);transition:top .3s ease,height .3s ease}
@@ -68,6 +74,7 @@ dialog h2{font:700 26px/1.2 var(--book);margin:0 0 14px}
 </style>
 <svg hidden><defs>
  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="currentColor"/></symbol><symbol id="i-pause" viewBox="0 0 24 24"><path d="M8.5 5.5v13M15.5 5.5v13" stroke-width="3.2"/></symbol>
+ <symbol id="i-sprout" viewBox="0 0 24 24"><path d="M12 20v-9M12 13C12 8.5 9 6 4.5 6 4.5 10.500 7.500 13 12 13ZM12 11C12 7 14.500 4.500 19.500 4.500 19.500 8.500 16.500 11 12 11Z"/></symbol><symbol id="i-send" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
  <symbol id="i-back" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></symbol><symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
  <symbol id="i-cam" viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></symbol><symbol id="i-img" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="2"/><path d="M4 16l5-5 4 4 3-3 4 4"/></symbol>
  <symbol id="i-file" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 13h6M9 17h6"/></symbol><symbol id="i-again" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.5-5.8M4 4v4h4"/></symbol>
@@ -76,7 +83,7 @@ dialog h2{font:700 26px/1.2 var(--book);margin:0 0 14px}
 <div id="status" role="status" hidden></div>
 
 <main id="home" class="view">
- <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:22px"><h1 style="margin:0">המדף שלי</h1><button id="plus" class="ic" aria-label="ספר חדש" style="background:var(--page)" hidden><svg width="26" height="26"><use href="#i-plus"/></svg></button></div>
+ <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:22px"><h1 style="margin:0">המדף שלי</h1><span class="group"><button class="talk" aria-label="הגנן: שאלה, תקלה או רעיון"><svg width="24" height="24"><use href="#i-sprout"/></svg></button><button id="plus" class="ic" aria-label="ספר חדש" style="background:var(--page)" hidden><svg width="26" height="26"><use href="#i-plus"/></svg></button></span></div>
  <p id="install" class="note" hidden style="margin:-10px 0 20px">להתקנה: לחץ על כפתור השיתוף של Safari, ואז "הוספה למסך הבית". פתח משם, כדי שהספרים יישמרו.</p>
  <form id="keyform"><div id="keybox" hidden style="margin-bottom:26px"><label for="keyin">מפתח Google (פעם אחת בלבד)</label>
   <div style="display:flex;gap:8px;margin-top:8px"><input id="keyin" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" dir="ltr" style="flex:1;min-width:0;min-height:48px"><button id="keysave" class="main">שמור</button></div>
@@ -87,7 +94,7 @@ dialog h2{font:700 26px/1.2 var(--book);margin:0 0 14px}
 </main>
 
 <main id="pages" class="view" hidden>
- <button id="plib" class="back"><svg width="22" height="22"><use href="#i-back"/></svg>המדף</button>
+ <div style="display:flex;justify-content:space-between;align-items:center"><button id="plib" class="back"><svg width="22" height="22"><use href="#i-back"/></svg>המדף</button><button class="talk" aria-label="הגנן: שאלה, תקלה או רעיון"><svg width="24" height="24"><use href="#i-sprout"/></svg></button></div>
  <h1 id="ptitle" style="margin-top:8px"></h1>
  <div class="tiles">
   <label class="tile cam"><svg width="28" height="28"><use href="#i-cam"/></svg><span id="nextno"></span><input type="file" accept="image/*" capture="environment" data-add></label>
@@ -107,7 +114,7 @@ dialog h2{font:700 26px/1.2 var(--book);margin:0 0 14px}
 <main id="reader" hidden>
  <div id="page"><div id="strip" hidden></div><div id="text"></div></div>
  <div id="frame"></div>
- <div id="rtop"><button id="rlib" class="back"><svg width="22" height="22"><use href="#i-back"/></svg>המדף</button><span id="rtitle"></span></div>
+ <div id="rtop"><button id="rlib" class="back"><svg width="22" height="22"><use href="#i-back"/></svg>המדף</button><span id="rtitle"></span><button class="talk" aria-label="הגנן: שאלה, תקלה או רעיון"><svg width="24" height="24"><use href="#i-sprout"/></svg></button></div>
  <div id="bar" class="dock">
   <div id="tune" class="row" hidden><div class="group" role="group" aria-label="מהירות"><button id="slow" aria-label="לאט יותר">−</button><span id="rate"></span><button id="fast" aria-label="מהר יותר">+</button></div><button id="step">מילה־מילה</button></div>
   <div class="row"><button id="more" class="ic" aria-label="הגדרות"><svg width="28" height="28"><use href="#i-set"/></svg></button><button id="again" class="ic" aria-label="משפט אחורה"><svg width="28" height="28"><use href="#i-again"/></svg></button>
@@ -116,6 +123,13 @@ dialog h2{font:700 26px/1.2 var(--book);margin:0 0 14px}
  </div>
 </main>
 
+<dialog id="chat" aria-label="הגנן">
+ <header><h2>הגנן</h2><span class="group"><button id="chatclear" style="border:0;font-size:15px;color:var(--soft)">שיחה חדשה</button><button id="chatclose" style="min-height:44px">סגור</button></span></header>
+ <div id="said" role="log" aria-live="polite" tabindex="-1" style="outline:0"></div>
+ <div id="ideas"></div>
+ <form id="askform" style="margin-top:12px"><textarea id="ask" rows="1" aria-label="הודעה לגנן" placeholder="מה לשפר?" enterkeyhint="send"></textarea><button class="main" aria-label="שלח"><svg width="24" height="24"><use href="#i-send"/></svg></button></form>
+ <p class="note" style="font-size:13px;margin-top:8px">ההודעות, שם הספר ומצב האפליקציה נשלחים ל-Google. הטקסט של הספרים והמפתח לא.</p>
+</dialog>
 <dialog id="add" aria-label="ספר חדש">
  <h2>ספר חדש</h2>
  <div class="tiles">
@@ -155,6 +169,7 @@ dialog h2{font:700 26px/1.2 var(--book);margin:0 0 14px}
 <audio id="a" preload="auto"></audio>
 <script src="pdf.js"></script>
 <script src="local.js"></script>
+<script src="chat.js"></script>
 <script>
 const $=s=>document.querySelector(s),a=$('#a');
 const store=(k,v)=>{try{return v===undefined?localStorage.getItem(k):localStorage.setItem(k,v)}catch{return null}};
@@ -164,7 +179,7 @@ let hideT;function say(t,ms){clearTimeout(hideT);$('#status').textContent=t||'';
 const api=(u,o)=>LOCAL.api(u,o);
 const post=(u,body)=>api(u,{method:'POST',body});
 const note=t=>LOCAL.note(t);
-const fail=e=>{note('error '+(e.message||e));say(e.message||'משהו השתבש',8000)};
+const fail=e=>{note('error '+(e.message||e)+(e.cause?' <- '+e.cause.name+': '+e.cause.message:''));say(e.message||'משהו השתבש',e.cause?20000:8000)};
 addEventListener('error',e=>note('js '+e.message+' @'+e.lineno+':'+e.colno));addEventListener('unhandledrejection',e=>note('promise '+(e.reason&&e.reason.message||e.reason)));addEventListener('pagehide',()=>note('page closed, picking='+picking));
 
 if(navigator.serviceWorker?.controller)navigator.serviceWorker.addEventListener('controllerchange',()=>{if(!$('#home').hidden&&!sending&&!picking&&!$('#keyin').value&&$('#status').hidden)location.reload()});
@@ -188,7 +203,7 @@ async function home(){stop();turn++;book=null;show('home');try{const l=await api
  $('#shelf').replaceChildren(...l.map(b=>{const r=document.createElement('div'),e=document.createElement('button'),t=document.createElement('b'),d=document.createElement('button'),k=cover(b.id);e.className='cover';e.style.cssText=`background:${k.bg};color:${k.f}`;e.innerHTML=k.svg;t.textContent=b.title;e.append(t);e.onclick=()=>openBook(b.id,'reader');d.className='under';r.append(e,d);
   if(!managing){d.textContent=at(b);const s=document.createElement('span');s.textContent='⋯';s.setAttribute('aria-hidden','true');s.style.fontSize='20px';d.append(s);d.setAttribute('aria-label',`${at(b)}. העמודים של ${b.title}`);d.onclick=()=>openBook(b.id,'pages');return r}
   d.textContent='מחק';d.style.cssText='border:1px solid var(--line);justify-content:center;border-radius:12px;margin-top:6px';d.setAttribute('aria-label','מחק את '+b.title);sureTap(d,'בטוח?',async()=>{await post(`book/${b.id}/remove`);await home();say('הספר נמחק',4000)});return r}),$('#new'));$('#new').hidden=managing}catch(e){fail(e)}}
-$('#new').onclick=$('#plus').onclick=()=>$('#add').showModal();$('#addclose').onclick=()=>$('#add').close();$('#add').onclick=e=>e.target===$('#add')&&$('#add').close();
+$('#new').onclick=$('#plus').onclick=()=>$('#add').showModal();/* no value may be returned here: false would cancel every tap inside */$('#addclose').onclick=()=>$('#add').close();$('#add').onclick=e=>{if(e.target===$('#add'))$('#add').close()};
 function enter(b){stop();turn++;book=b;store('last',b.id);$('#strip').hidden=true;$('#tune').hidden=true;$('#speed').setAttribute('aria-expanded',false);words=[];first=[];segs={};seg=-1;shown=0;hungry=false;a.removeAttribute('src');$('#text').replaceChildren();cur=+store('at-'+b.id)||0;update(b);cur=Math.min(cur,Math.max(0,words.length-1));prepare(words[cur]?words[cur].c:0)}
 const busy=b=>b.pages.some(p=>p.state==='wait'||p.state==='work'||p.again);
 let pollT;function poll(){clearTimeout(pollT);if(book&&(busy(book)||sending))pollT=setTimeout(async()=>{const id=book&&book.id;try{const b=await api('book/'+id);if(book&&book.id===id)update(b)}catch{}poll()},900)}
@@ -220,7 +235,7 @@ $('#rename').onclick=()=>{$('#nameform').hidden=false;$('#name').value=book.titl
 async function replace(id,p,f){say('שולח…');try{const r=await post(`book/${id}/page/${p}`,await shrink(f));thumbs[p]=URL.createObjectURL(f);say('');if(book&&book.id===id)update(r)}catch(x){fail(x)}}
 $('#reshoot').onchange=e=>{const f=e.target.files[0];e.target.value='';if(f&&target)replace(...target,f)};
 const isPdf=f=>f.type==='application/pdf'||/\.pdf$/i.test(f.name);
-async function addPdf(id,f){say(`פותח את ${f.name}…`);const r=await api(`book/${id}/pdf?name=${encodeURIComponent(f.name)}`,{method:'POST',body:f,progress:(k,n)=>n>10&&say(`קורא את הקובץ: ${k} מתוך ${n} עמודים`)}),left=r.pages.filter(p=>p.state==='wait').length;if(book&&book.id===id)update(r);say(left?`${left} עמודים סרוקים. מזהה את הטקסט, והעמודים מתווספים לפי הסדר…`:'הקובץ מוכן לקריאה',5000)}
+async function addPdf(id,f){say(`פותח את ${f.name}…`);const r=await api(`book/${id}/pdf?name=${encodeURIComponent(f.name)}`,{method:'POST',body:f,progress:(k,n)=>n>10&&say(`קורא את הקובץ: ${k} מתוך ${n} עמודים`)}),left=r.pages.filter(p=>p.state==='wait'||p.state==='work').length;if(book&&book.id===id)update(r);say(left?`${left===1?'עמוד סרוק אחד':left+' עמודים סרוקים'}. מזהה את הטקסט, והעמודים מתווספים לפי הסדר…`:'הקובץ מוכן לקריאה',5000)}
 function shrink(f){return new Promise(ok=>{const i=new Image,u=URL.createObjectURL(f);i.onload=()=>{const k=Math.min(1,4000/Math.max(i.width,i.height)),c=document.createElement('canvas');c.width=i.width*k;c.height=i.height*k;c.getContext('2d').drawImage(i,0,0,c.width,c.height);URL.revokeObjectURL(u);c.toBlob(b=>ok(b||f),'image/jpeg',.88)};i.onerror=()=>{URL.revokeObjectURL(u);ok(f)};i.src=u})}
 async function add(files,fresh){picking=false;if($('#add').open)$('#add').close();files=[...files];note(`files ${files.length}: `+files.slice(0,8).map(f=>(f.type||'?')+' '+Math.round(f.size/1024)+'K').join(', '));if(!files.length)return say('לא התקבל אף קובץ.',9000);say(files.length>1?`התקבלו ${files.length} תמונות…`:'התקבל…');if(files.length>1){const by=(x,y)=>x.name.localeCompare(y.name,undefined,{numeric:true}),stem=f=>f.name.replace(/\d+(?=\D*$)/,'').replace(/\.\w+$/,''),numbered=files.every(f=>/\d/.test(f.name)&&stem(f)===stem(files[0]));   // IMG_1201, IMG_1202: a converted photo's date is not when it was taken
   files.sort(numbered?by:(x,y)=>x.lastModified-y.lastModified||by(x,y))}
@@ -230,7 +245,7 @@ async function add(files,fresh){picking=false;if($('#add').open)$('#add').close(
   const one=async()=>{while(k<files.length){const i=k++,body=await shrink(files[i]);for(let t=0;;t++){try{const r=await post(`book/${id}/page/${slots[i]}`,body);if(book&&book.id===id)update(r);say(++sent<files.length?`נשמרו ${sent} מתוך ${files.length}…`:'הכול נשמר. מזהה את הטקסט…',sent<files.length?0:4000);break}catch(e){if(t>1){bad=e;const r=await post(`book/${id}/page/${slots[i]}/lost`).catch(()=>null);if(r&&book&&book.id===id)update(r);break}await new Promise(r=>setTimeout(r,1500))}}}};
   await Promise.all([one(),one()])}
   if(bad){if(book&&book.id===id&&!book.pages.length){await post(`book/${id}/remove`);await home()}throw bad}}catch(e){fail(e)}finally{sending--;if(book){drawPages();poll()}}}
-document.querySelectorAll('[data-new],[data-add]').forEach(i=>{i.onclick=()=>{picking=true;note('picker opened');if(!('pdf' in i.dataset))say('אחרי הבחירה הטלפון מכין את התמונות. זה יכול לקחת כמה שניות, הישאר בדף הזה.')};i.addEventListener('cancel',()=>{picking=false;note('picker cancelled');say('')});i.onchange=()=>{const f=[...i.files];i.value='';add(f,'new' in i.dataset)}});
+document.querySelectorAll('[data-new],[data-add]').forEach(i=>{i.onclick=()=>{i.value='';picking=true;note('picker opened');if(!('pdf' in i.dataset))say('אחרי הבחירה הטלפון מכין את התמונות. זה יכול לקחת כמה שניות, הישאר בדף הזה.')};i.addEventListener('cancel',()=>{picking=false;note('picker cancelled');say('')});i.onchange=()=>{const f=[...i.files];add(f,'new' in i.dataset)}});
 if(!matchMedia('(pointer:coarse)').matches)document.querySelectorAll('.cam').forEach(e=>e.hidden=true);
 addEventListener('dragover',e=>{e.preventDefault();document.body.classList.add('drop')});addEventListener('dragleave',()=>document.body.classList.remove('drop'));
 addEventListener('drop',e=>{e.preventDefault();document.body.classList.remove('drop');add([...e.dataTransfer.files],!book)});
@@ -273,7 +288,7 @@ $('#again').onclick=()=>{let i=cur;const s=words[i]?.s;while(i>0&&words[i-1].s==
 const pace=d=>{rate=Math.min(3,Math.max(.4,Math.round((rate+d)*10)/10));store('rate',rate);a.defaultPlaybackRate=a.playbackRate=rate;ui()};$('#slow').onclick=()=>pace(-.1);$('#fast').onclick=()=>pace(.1);
 $('#step').onclick=()=>{step=!step;store('step',step?1:0);ui();if(want)playFrom(cur)};
 $('#speed').onclick=()=>{const h=$('#tune').hidden=!$('#tune').hidden;$('#speed').setAttribute('aria-expanded',!h)};
-$('#more').onclick=()=>$('#sheet').showModal();$('#close').onclick=()=>$('#sheet').close();$('#sheet').onclick=e=>e.target===$('#sheet')&&$('#sheet').close();
+$('#more').onclick=()=>$('#sheet').showModal();$('#close').onclick=()=>$('#sheet').close();$('#sheet').onclick=e=>{if(e.target===$('#sheet'))$('#sheet').close()};
 $('#voice').onclick=()=>{const on=want;stop();turn++;voice=voice==='f'?'m':'f';store('voice',voice);ui();if(on)playFrom(cur);else prepare(words[cur]?.c??0)};
 $('#cite').onclick=()=>{const on=want;stop();turn++;cite=!cite;store('cite',cite?1:0);words.forEach(w=>w.classList.remove('mute'));ui();if(on)playFrom(cur);else prepare(words[cur]?.c??0)};
 const zoom=d=>{size=Math.min(46,Math.max(19,size+d));store('size',size);ui();place(cur,true)};$('#bigger').onclick=()=>zoom(3);$('#smaller').onclick=()=>zoom(-3);
@@ -294,6 +309,30 @@ $('#keyform').onsubmit=async e=>{e.preventDefault();const k=$('#keyin').value.tr
 $('#keychange').onclick=()=>{$('#sheet').close();home();$('#keybox').hidden=false;$('#keyin').focus()};
 $('#report').onclick=async()=>{const t=[navigator.userAgent,'used '+Math.round(await LOCAL.used()/1048576)+' MB',...LOCAL.notes].join('\n');try{await navigator.clipboard.writeText(t);$('#report').textContent='הועתק'}catch{$('#report').textContent='לא הועתק'}setTimeout(()=>$('#report').textContent='העתק',2500)};
 keyScreen();if(!matchMedia('(display-mode: standalone)').matches&&/iPhone|iPad/.test(navigator.userAgent))$('#install').hidden=false;
+// ----- the gardener -----
+const chat=(()=>{try{return JSON.parse(store('chat')||'[]')}catch{return[]}})();let thinking=false;
+async function appState(){const pages=book?.pages||[],n=s=>pages.filter(p=>p.state===s).length;return{version:(await globalThis.caches?.keys().catch(()=>[]))?.[0]||'',device:navigator.userAgent,installed:matchMedia('(display-mode: standalone)').matches,online:navigator.onLine,storageMB:Math.round(await LOCAL.used().catch(()=>0)/1048576),googleKey:!!LOCAL.key(),screen:!$('#home').hidden?'shelf':!$('#pages').hidden?'pages':'reading',
+ settings:{voice,speed:rate,text_size:size,word_by_word:step,citations:cite?'read':'skip',highlight_delay:lag,dark:matchMedia('(prefers-color-scheme:dark)').matches},book:book?{title:book.title,pages:pages.length,ready:n('ok'),waiting:n('wait')+n('work'),failed:n('error'),errors:[...new Set(pages.map(p=>p.error).filter(Boolean))].slice(0,3),fromPdf:pages.some(p=>p.pdf),waitingReason:book.held||'',playing:want}:null,log:LOCAL.notes.slice(-25)}}
+// Only these changes, each checked here; whatever else the model asks for is ignored.
+const DO={voice:v=>{if(!/^[fm]$/.test(v))return;if(v!==voice)$('#voice').click();return'הקול: '+(v==='f'?'נשי':'גברי')},speed:v=>{if(!(+v>0))return;pace(+v-rate);return'המהירות: '+rate.toFixed(1)},text_size:v=>{if(!(+v>0))return;zoom(Math.round(+v)-size);return'גודל הטקסט: '+size},
+ word_by_word:v=>{if(!/^(on|off)$/.test(v))return;if((v==='on')!==step)$('#step').click();return'מילה־מילה: '+(step?'פועל':'כבוי')},citations:v=>{if(!/^(read|skip)$/.test(v))return;if((v==='read')!==cite)$('#cite').click();return'מראי מקום: '+(cite?'מוקראים':'מדולגים')},highlight_delay:v=>{if(v===''||!isFinite(v))return;shift(+v-lag);return'תזמון הסימון: '+lag.toFixed(2)+' שניות'},
+ retry_failed_pages:async()=>{const b=book,l=b?.pages.filter(p=>p.state==='error'&&p.photo)||[];if(!l.length)return;for(const p of l)await post(`book/${b.id}/page/${p.id}/retry`);if(book===b||book?.id===b.id)update(await api('book/'+b.id));return'מנסה שוב '+(l.length===1?'עמוד אחד':l.length+' עמודים')},open_shelf:()=>{setTimeout(home,900);return'חוזרים למדף'}};
+function drawChat(){const el=(k,c,t)=>{const e=document.createElement(k);if(c)e.className=c;if(t)e.textContent=t;return e},out=[];if(!chat.length)out.push(el('div','msg','היי. אני מכיר את האפליקציה הזאת. אפשר לשאול אותי איך עושים משהו, לספר על תקלה או להציע שיפור.'));
+ for(const m of chat){out.push(el('div','msg'+(m.me?' me':''),m.text));for(const d of m.did||[])out.push(el('div','did','✓ '+d));
+  if(m.request){const c=el('div','hand'),r=el('div','row'),a=el('a','btn main','פתח אצל Claude'),k=el('button','','העתק');a.href=m.link;a.target='_blank';a.rel='noopener';k.onclick=async()=>{try{await navigator.clipboard.writeText(m.full);k.textContent='הועתק'}catch{k.textContent='לא הועתק'}setTimeout(()=>k.textContent='העתק',2500)};r.append(a,k);c.append(el('b','',m.request.title),el('p','',m.request.details),r,el('p','','הבקשה תיפתח ב-Claude Code מוכנה לשליחה, עם דוח תקלות קצר.'));c.lastChild.style.margin='10px 0 0';out.push(c)}}
+ if(thinking)out.push(el('div','msg wait','רגע…'));$('#said').replaceChildren(...out);$('#said').scrollTop=1e9;$('#chatclear').hidden=!chat.length;$('#ideas').hidden=chat.length>0;$('#askform button').disabled=thinking}
+$('#ideas').append(...['משהו לא עובד','יש לי רעיון לשיפור','הטקסט קטן לי'].map(t=>{const b=document.createElement('button');b.type='button';b.textContent=t;b.onclick=()=>sendChat(t);return b}));
+const keepChat=()=>{chat.splice(0,Math.max(0,chat.length-30));store('chat',JSON.stringify(chat))};
+async function sendChat(t){t=t.trim().slice(0,2000);if(!t||thinking)return;const mine={me:1,text:t};chat.push(mine);thinking=true;drawChat();const hand=(request,state)=>({request,link:CHAT.link(request,state),full:CHAT.written(request,state)});let m;
+ try{const state=await appState(),r=await CHAT.ask(chat,state);if(chat.includes(mine)){m={text:r.reply};const did=[];for(const x of r.actions){try{const d=Object.hasOwn(DO,x.name)&&await DO[x.name](x.value);if(d)did.push(d)}catch(e){note('chat action '+x.name+': '+e.message)}}if(did.length)m.did=did;if(r.request)Object.assign(m,hand(r.request,state))}}
+ catch(e){note('chat: '+e.message);const state=await appState();m={text:e.message+(/[.?!]$/.test(e.message)?'':'.')+' בינתיים אפשר להעביר את מה שכתבת ישירות ל-Claude.',...hand({title:t.split(/\s+/).slice(0,8).join(' '),details:chat.filter(x=>x.me).slice(-4).map(x=>x.text).join('\n')},state)}}
+ thinking=false;if(m&&chat.includes(mine))chat.push(m);keepChat();drawChat()}
+document.querySelectorAll('.talk').forEach(b=>b.onclick=()=>{drawChat();$('#chat').showModal();$('#said').focus();$('#said').scrollTop=1e9});
+$('#chatclose').onclick=()=>$('#chat').close();$('#chat').onclick=e=>{if(e.target===$('#chat'))$('#chat').close()};$('#chatclear').onclick=()=>{chat.length=0;keepChat();drawChat()};
+$('#askform').onsubmit=e=>{e.preventDefault();const v=$('#ask').value;if(!v.trim()||thinking)return;$('#ask').value='';$('#ask').style.height='';sendChat(v)};
+$('#ask').oninput=()=>{const e=$('#ask');e.style.height='auto';e.style.height=e.scrollHeight+2+'px'};$('#ask').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();$('#askform').requestSubmit()}};
+// The phone's keyboard covers the foot of the screen: lift the chat above it.
+const vv=globalThis.visualViewport;if(vv)vv.onresize=vv.onscroll=()=>document.documentElement.style.setProperty('--kb',Math.max(0,Math.round(innerHeight-vv.height-vv.offsetTop))+'px');
 // Two taps to delete: the first one asks.
 function sureTap(e,ask,run){const was=e.textContent;let t=0;e.onclick=async v=>{v&&v.stopPropagation();if(Date.now()-t>4000){t=Date.now();e.textContent=ask;e.classList.add('main');setTimeout(()=>{e.textContent=was;e.classList.remove('main')},4000);return}try{await run()}catch(x){fail(x)}}}
 sureTap($('#del'),'לחץ שוב למחיקה',async()=>{await post(`book/${book.id}/remove`);await home();say('הספר נמחק',4000)});
@@ -302,7 +341,7 @@ $('#manage').onclick=()=>{managing=!managing;$('#manage').textContent=managing?'
 let pressT,long=false;const T=$('#text');T.onpointerdown=e=>{const i=e.target.i;long=false;clearTimeout(pressT);if(i!==undefined)pressT=setTimeout(()=>{long=true;playFrom(i,true)},450)};
 T.onpointermove=e=>{if(Math.abs(e.movementX)+Math.abs(e.movementY)>6)clearTimeout(pressT)};T.onpointerup=T.onpointercancel=T.onpointerleave=()=>clearTimeout(pressT);T.oncontextmenu=e=>e.preventDefault();
 T.onclick=e=>{if(long){long=false;return}if(e.target.i!==undefined)playFrom(e.target.i)};
-onkeydown=e=>{if(e.code==='Space'&&!$('#reader').hidden&&!/BUTTON|INPUT/.test(e.target.tagName)){e.preventDefault();$('#play').click()}};
+onkeydown=e=>{if(e.code==='Space'&&!$('#reader').hidden&&!/BUTTON|INPUT|TEXTAREA/.test(e.target.tagName)){e.preventDefault();$('#play').click()}};
 const ms=navigator.mediaSession;if(ms){ms.setActionHandler('play',()=>want||playFrom(cur));ms.setActionHandler('pause',()=>{turn++;stop()});ms.setActionHandler('previoustrack',()=>$('#again').click())}
 a.addEventListener('play',()=>{if(ms&&book)ms.metadata=new MediaMetadata({title:book.title,artist:'קורא ספרים',artwork:[{src:'icon-512.png',sizes:'512x512',type:'image/png'}]})});
 ui();home();tick();
