@@ -47,7 +47,7 @@ const PDF = (() => {
     const out = [];
     for (const i of items) {
       if (!i.str?.trim() || Math.abs(i.transform[1]) > Math.abs(i.transform[0])) continue;       // empty, or printed sideways
-      const size = Math.hypot(i.transform[2], i.transform[3]) || i.height, o = { t: plain(i.str), x: i.transform[4], y: i.transform[5], w: i.width, size }, l = out.at(-1);
+      const size = Math.hypot(i.transform[2], i.transform[3]) || i.height, o = { t: plain(i.str), x: i.transform[4], y: i.transform[5], w: i.width, size, f: i.fontName }, l = out.at(-1);
       if (l && Math.abs(l.y - o.y) < .55 * Math.max(l.size, size)) { l.items.push(o); if (size > l.size) { l.size = size; l.y = o.y; } } else out.push({ y: o.y, size, items: [o] });
     }
     return out;
@@ -89,13 +89,64 @@ const PDF = (() => {
   }
   const mostly = (list, f) => { const m = new Map; for (const l of list) { const k = f(l); m.set(k, (m.get(k) || 0) + l.t.length); } return [...m].sort((a, b) => b[1] - a[1])[0]?.[0] || 0; };
   const edge = t => t.replace(/[\d\s.,|·•\-–—]+/g, '');
-  function build(lines, body, repeated) {
+  // A word cut at the end of a line. "self-" + "report" keeps its hyphen when the file writes it so elsewhere, or before a capital or after a number.
+  function glue(a, b, compound) {
+    const m = a.match(/([A-Za-z\d]+)[-‐]$/), n = b.match(/^[A-Za-z\d]+/);
+    if (!m || !n) return a + ' ' + b;
+    if (/\d$/.test(m[1]) || /^[A-Z\d]/.test(n[0])) return a + b;
+    return (compound.has((m[1] + '-' + n[0]).toLowerCase()) ? a : a.slice(0, -1)) + b;
+  }
+  // Some publishers' symbol fonts store "=" as "0": a font that never holds another digit or a letter.
+  function equals(raw) {
+    const fonts = new Map;
+    for (const i of raw.flat().flatMap(l => l.items)) { const f = fonts.get(i.f) || fonts.set(i.f, { n: 0, other: false }).get(i.f); if (/[1-9\p{L}]/u.test(i.t)) f.other = true; if (i.t.trim() === '0') f.n++; }
+    for (const i of raw.flat().flatMap(l => l.items)) { const f = fonts.get(i.f); if (f.n >= 3 && !f.other && i.t.trim() === '0') i.t = i.t.replace('0', '='); }
+  }
+  // Small print that is not part of the running text: tables and captions, and notes about the authors under a column that was already read.
+  const CAPTION = /^(?:Table|Fig(?:ure|\.)?|טבלה|לוח|תרשים|איור|גרף)\s*\d+/i, STOP = /[.!?:;]["”״'’)\]]*$/;
+  function asides(lines, body) {
+    const tiny = l => l.size < .9 * body, out = new Set;
+    for (let i = 0; i < lines.length; i++) {
+      const l = lines[i], p = lines[i - 1], q = lines[i - 2], caption = CAPTION.test(l.t) && l.size < 1.15 * body && (tiny(l) || (lines[i + 1] && tiny(lines[i + 1])));
+      if (!caption && (!tiny(l) || (p && tiny(p) && !out.has(p)))) continue;
+      let end = i + 1;
+      while (end < lines.length && tiny(lines[end])) end++;
+      const run = lines.slice(i, end), inset = p && Math.min(...run.map(x => x.from)) > p.from + .7 * body;
+      const over = lines.slice(0, i).filter(x => !tiny(x) && x.size < 1.15 * body && x.y > l.y && Math.abs(x.from - l.from) < 3 * body);
+      const back = p && !tiny(p) && l.to <= p.from && over.length > 2;          // under a column that was already read
+      const full = p && q && !tiny(p) && !tiny(q) && p.size < 1.15 * body && Math.abs(p.from - q.from) < 3 * body && q.y > p.y && q.y - p.y < 2 * body && p.to > q.to - 4 * body
+        && (l.y > p.y || p.y - l.y > 1.25 * (q.y - p.y)) && over.length > 2 && p.t.length > 35 && !/^[A-Z]/.test(lines[end]?.t || '');      // the text goes on after it in the middle of a sentence
+      const legal = run.length <= 6 && tiny(l) && /^(?:published online|received\b.*\d{4}|accepted\b.*\d{4}|©|copyright\b|(?:https?:\/\/)?(?:dx\.)?doi\b)/i.test(l.t);
+      if (legal || caption || back || (full && !STOP.test(p.t) && !inset)) run.forEach(x => out.add(x));      // the last: it cuts a sentence in the middle
+      i = end - 1;
+    }
+    return lines.filter(l => !out.has(l));
+  }
+  // The list of sources at the end is not read. It ends where a page stops looking like one.
+  const SOURCES = /^(?:\d+\.?\s*)?(?:references|bibliography|works cited|literature cited|מקורות|רשימת (?:ה)?מקורות|ביבליוגרפיה|רשימה ביבליוגרפית|ס\s?פ\s?ר\s?ו\s?ת)\s*:?$/i;
+  function unsourced(pages, body) {
+    let on = false;
+    return pages.map(lines => {
+      const at = lines.findIndex(l => SOURCES.test(l.t)), from = on ? 0 : at;
+      if (from < 0) return lines;
+      const next = lines.findIndex((l, i) => i > from && ((l.size > 1.15 * body && l.t.length > 2) || /^(?:appendix|נספח)/i.test(l.t)) && !SOURCES.test(l.t)), list = lines.slice(from, next < 0 ? undefined : next);
+      const years = list.filter(l => /(?:^|\D)(?:1[89]|20)\d\d(?!\d)/.test(l.t)).length;
+      on = years * 8 >= list.length && years > 0;
+      if (!on) return lines;
+      if (next >= 0) on = false;
+      return [...lines.slice(0, from), ...(next < 0 ? [] : lines.slice(next))];
+    });
+  }
+  // The page that ResearchGate, JSTOR and publishers put before an article.
+  const cover = lines => { const t = lines.map(l => l.t).join(' '); return t.split(' ').length < 400 && /researchgate\.net\/publication|JSTOR is a not-for-profit|use of the JSTOR archive|Full Terms & Conditions of access and use can be found/i.test(t); };
+  function build(lines, body, repeated, compound) {
     const byY = [...lines].sort((a, b) => b.y - a.y), out = new Set;
     for (const l of [...byY.slice(0, 2), ...byY.slice(-2)]) { const k = edge(l.t); if (l.size < 1.15 * body && (/^[ivxl]*$/i.test(k) || repeated.has(k))) out.add(l); }
     lines = lines.filter(l => !out.has(l));
+    lines = asides(lines, body);
     let small = lines.length;
     while (small && lines[small - 1].size < .9 * body) small--;
-    const mark = lines.findIndex((l, i) => i >= small && /^(?:\d{1,3}|[*†‡])[.)]?\s*\S/.test(l.t));
+    const mark = lines.findIndex((l, i) => i >= small && /^(?:\d{1,3}(?![\d,–-])|[*†‡])[.)]?\s*[^\s\d]/.test(l.t));
     if (mark > 0) lines = lines.slice(0, mark);                                 // footnotes: small print at the foot, from the first numbered line
     const gaps = lines.slice(1).map((l, i) => lines[i].y - l.y).filter(g => g > 0).sort((a, b) => a - b), lead = gaps[Math.floor(gaps.length / 2)] || 1.5 * body, paras = [];
     lines.forEach((l, i) => {
@@ -103,7 +154,7 @@ const PDF = (() => {
       const inset = (a, b) => a && b && Math.abs(a.size - b.size) < 1 ? a.from - b.from : 0;
       const fresh = !p || head !== was.head || (head ? Math.abs(p.size - l.size) > 1 || gap > 2 * l.size : gap > 1.4 * lead
         || (inset(l, p) > .7 * body && (!n || n.y > l.y || inset(l, n) > .7 * body)) || (/[.!?:]["”״'’)\]]*$/.test(p.t) && p.to < Math.max(...lines.slice(Math.max(0, i - 8), i + 8).filter(q => Math.abs(q.from - p.from) < 4 * body).map(q => q.to)) - 6 * body));
-      if (fresh) paras.push({ head, t: l.t }); else was.t = /[A-Za-z][-‐]$/.test(was.t) && /^[a-z]/.test(l.t) ? was.t.replace(/[-‐]$/, '') + l.t : was.t + ' ' + l.t;
+      if (fresh) paras.push({ head, t: l.t }); else was.t = glue(was.t, l.t, compound);
     });
     return paras.map(p => (p.head ? '# ' : '') + p.t).join('\n\n');
   }
@@ -134,11 +185,13 @@ const PDF = (() => {
     let pictures = 0;
     for (const n of sample) { const page = await doc.getPage(n); pictures += await scanned(page, OPS); page.cleanup(); }
     if (pictures * 2 > sample.length) return raw.map(() => null);
+    equals(raw);
     const everything = raw.flat().flatMap(l => l.items.map(i => i.t)).join(' '), hebrew = he(everything) > la(everything), pages = raw.map(p => p.map(l => join(l, hebrew)).filter(l => l.t));
     const body = mostly(pages.flat(), l => Math.round(l.size * 2) / 2), seen = new Map;
     for (const p of pages) { const y = [...p].sort((a, b) => b.y - a.y); for (const k of new Set([...y.slice(0, 2), ...y.slice(-2)].map(l => edge(l.t)))) if (k) seen.set(k, (seen.get(k) || 0) + 1); }
     const repeated = new Set([...seen].filter(([, n]) => n >= 3).map(([k]) => k));
-    return pages.map(p => p.length && sound(p.map(l => l.t).join(' ')) && !(p.length > 6 && p.filter(l => l.wide).length > .4 * p.length) ? build(p, body, repeated) : null);
+    const compound = new Set(pages.flat().flatMap(l => l.t.toLowerCase().match(/[a-z\d]+-[a-z\d]+/g) || [])), told = unsourced(pages, body);
+    return pages.map((p, n) => !n && cover(p) ? '' : p.length && sound(p.map(l => l.t).join(' ')) && !(p.length > 6 && p.filter(l => l.wide).length > .4 * p.length) ? build(told[n], body, repeated, compound) : null);
   }
   // One job at a time, so that no file is closed while a page of it is being drawn.
   let chain = Promise.resolve();

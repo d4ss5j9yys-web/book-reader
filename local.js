@@ -85,12 +85,14 @@ const LOCAL = (() => {
   }
 
   // ---------- a book: pages -> segments (port of server.py) ----------
+  // Where a sentence ends: not after an initial or "et al.", and not before the year of a citation.
+  const GAP = String.raw`(?<=[.!?]["”״'’)\]]*)(?<!(?<![\p{L}\p{N}_])(?:[A-Zא-ת]|al|e\.g|i\.e|cf|vs|pp?|Fig|Dr|Prof|Mr|Mrs|Ms|St)\.)\s+(?!\(?(?:1[89]|20)\d\d[a-z]?[),;])`;
   function split(text, opening) {
     const out = [];
     let cur = [], n = 0, limit = opening ? FIRST : NORMAL;
     for (const par of text.split('\n').map(p => p.trim().split(/\s+/).join(' ')).filter(Boolean)) {
       let fresh = true;
-      for (const s of par.split(/(?<=[.!?])(?<!(?<![\p{L}\p{N}_])[A-Zא-ת]\.)\s+/u)) {
+      for (const s of par.split(new RegExp(GAP, 'u'))) {
         if (fresh || !cur.length) cur.push(s); else cur.push(cur.pop() + ' ' + s);
         fresh = false;
         n += count(s);
@@ -111,7 +113,7 @@ const LOCAL = (() => {
       let text = (b.tail + (p.text.startsWith('# ') ? '\n\n' : ' ') + p.text).trim();
       b.tail = '';
       if (!END.test(text) && !text.split('\n').at(-1).startsWith('# ')) {      // a sentence cut at the page's end waits for the next page
-        const m = [...text.matchAll(/(?<=[.!?])["”״'’)\]]*\s+/g)].at(-1), cut = Math.max(m ? m.index + m[0].length : 0, text.lastIndexOf('\n') + 1), rest = count(text.slice(cut));
+        const m = [...text.matchAll(new RegExp(GAP, 'gu'))].at(-1), cut = Math.max(m ? m.index + m[0].length : 0, text.lastIndexOf('\n') + 1), rest = count(text.slice(cut));
         if (cut && rest > 0 && rest < 60) { b.tail = text.slice(cut).trim(); text = text.slice(0, cut).trim(); }
       }
       split(text, !b.segments.length).forEach((paras, k) => b.segments.push({ page: i + 1, paras, join: !!(k || carried) }));
@@ -390,7 +392,7 @@ const LOCAL = (() => {
       if (per < .045 || per > .25) { note(`${m}: ${seconds.toFixed(0)} s for ${words.length} words, rejected`); last = Error('ההקראה יצאה משובשת. נסה שוב.'); continue; }
       const { starts, score } = await timing(pcm, words, voice);
       await write('files', stem, await wav(pcm, 24000));
-      await write('voices', stem, { starts, seconds, model: m, clean: 1 });
+      await write('voices', stem, { starts, seconds, model: m, clean: 1, timed: 2 });
       note(`${m}: ${words.length} words, ${seconds.toFixed(0)} s, made in ${((Date.now() - t0) / 1000).toFixed(1)} s, score ${score.toFixed(1)}`);
       return;
     }
@@ -467,6 +469,17 @@ const LOCAL = (() => {
         await write('voices', stem, { ...r, clean: 1 });
         note('pauses cleaned in an older recording');
       })().finally(() => delete jobs[stem]));
+    }
+    // English recorded before the words of English had a timing model of their own: the sound stays, only the word times are found again.
+    if (r.model && r.timed !== 2 && !hebrew(text)) {
+      await (jobs[stem] ||= (async () => {
+        const f = await read('files', stem), v = await read('voices', stem);
+        if (!f || new DataView(f).getUint32(0) !== 0x52494646) return;
+        const { starts } = await timing(new Int16Array(f, 44), text.split(/\s+/).filter(Boolean), voice);
+        await write('voices', stem, { ...v, starts, timed: 2 });
+        note('word times found again in an English recording');
+      })().finally(() => delete jobs[stem]));
+      r = await read('voices', stem);
     }
     const s = [...r.starts, r.seconds];
     return { ...r, starts: where.map(i => s[Math.min(i, s.length - 1)]), mute: where.flatMap((w, i) => w === (i + 1 < where.length ? where[i + 1] : said) ? [i] : []), file: stem };
