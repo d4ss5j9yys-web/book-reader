@@ -98,8 +98,19 @@ function sounds(word) {
 }
 const english = words => { const t = words.join(''); return (t.match(/[A-Za-z]/g) || []).length > (t.match(/[א-ת]/g) || []).length; };
 
+// Google's voices sometimes add a loud noise or a stray syllable before the first word or after the last. What is not one of the words is found by the search itself:
+// the text must fit in the sound without that part as well as it does with it. Returns the quiet places near an end, in frames, as [start, end].
+function quiets(x, T) {
+  const db = new Float64Array(T), out = [];
+  for (let t = 0; t < T; t++) { let e = 0; for (let k = 0; k < HOP; k++) { const v = x[t * HOP + k] || 0; e += v * v; } db[t] = 10 * Math.log10(e / HOP + 1e-9); }
+  const loud = db.slice().sort()[Math.floor(.9 * T)] || 0;
+  for (let t = 0; t < T; t++) if (db[t] < loud - 30) { let u = t; while (u < T && db[u] < loud - 30) u++; if (u - t >= 4) out.push([t, u]); t = u; }
+  return { list: out, sound: (a, b) => { let n = 0; for (let t = Math.max(0, a); t < Math.min(T, b); t++) if (db[t] >= loud - 30) n++; return n; } };
+}
+const spoken = w => 25 * (w.match(/\d/g) || []).length;                          // a number takes longer to say than its letters show
+
 function times(pcm, words, voice) {
-  const en = english(words), { F, T, D } = features(to16k(pcm)), M = en ? model.en : model[voice], units = en ? sounds : letters;
+  const en = english(words), low = to16k(pcm), { F, T, D } = features(low), M = en ? model.en : model[voice], units = en ? sounds : letters;
   const names = ['_'], first = [], skip = [1];
   for (const w of words) {
     first.push(names.length);
@@ -108,14 +119,14 @@ function times(pcm, words, voice) {
   }
   const keys = [...new Set(names)], at = new Map(keys.map((k, i) => [k, i])), id = Uint16Array.from(names, n => at.get(n)), S = names.length, Q = keys.length;
   const G = keys.map(k => { const [mu, v] = M[k] || M['?' + k.at(-1)]; return { mu, iv: v.map(x => 1 / x), c: v.reduce((s, x) => s - .5 * Math.log(x), 0) }; });
-  const back = new Uint8Array(T * S), e = new Float64Array(Q);
+  const back = new Uint8Array(T * S), e = new Float64Array(Q), E = new Float32Array(T * Q), done = new Float64Array(T).fill(-1e30), tail = new Uint8Array(T);
   let s = new Float64Array(S).fill(-1e30), n = new Float64Array(S);
   for (let t = 0; t < T; t++) {
     for (let q = 0; q < Q; q++) {
       const { mu, iv, c } = G[q];
       let v = 0;
       for (let j = 0; j < D; j++) { const d = F[t * D + j] - mu[j]; v += d * d * iv[j]; }
-      e[q] = c - .5 * v;
+      E[t * Q + q] = e[q] = c - .5 * v;
     }
     if (!t) { s[0] = e[id[0]]; s[1] = e[id[1]]; continue; }
     for (let j = 0, o = t * S; j < S; j++) {
@@ -125,13 +136,61 @@ function times(pcm, words, voice) {
       n[j] = b + e[id[j]]; back[o + j] = w;
     }
     [s, n] = [n, s];
+    tail[t] = s[S - 1] >= s[S - 2] ? 1 : 2; done[t] = s[S - tail[t]];
   }
-  let j = s[S - 1] >= s[S - 2] ? S - 1 : S - 2;
-  const score = s[j] / T, enter = new Float64Array(S).fill(-1);
-  for (let t = T - 1; t >= 0; t--) { enter[j] = t; j -= back[t * S + j]; }
-  const out = first.map(f => enter[f] < 0 ? -1 : enter[f] ? enter[f] * HOP / SR + .025 : 0);      // the search marks words 25 ms early on average
-  for (let i = out.length - 1, x = T * HOP / SR; i >= 0; i--) { if (out[i] < 0) out[i] = x; x = out[i]; }
-  return { starts: out.map(x => Math.round(x * 1000) / 1000), score };
+  const trace = (t, j) => { const p = new Uint16Array(t + 1); for (; t >= 0; t--) { p[t] = j; j -= back[t * S + j]; } return p; };
+  const score = done[T - 1] / T, { list, sound } = quiets(low, T);
+  let path = trace(T - 1, S - tail[T - 1]), from = 0, to = T;
+  if (words.length > 3 && T > 100) {
+    const so = new Float64Array(T + 1);                                          // how well the whole path fits up to each frame
+    for (let t = 0; t < T; t++) so[t + 1] = so[t] + E[t * Q + id[path[t]]];
+    // The words next to a cut must also get a natural length, compared with the rest of this recording. English fits less sharply, so there a doubt leaves the sound as it is.
+    const SLACK = en ? 12 : 60, LEAST = en ? .8 : .6, after = i => (first[i + 1] ?? S) - 1, size = i => (after(i) - first[i]) / K;
+    const count = (p, i) => { let n = 0; for (const j of p) if (j >= first[i] && j < after(i)) n++; return n; };
+    const len = new Float64Array(words.length), inside = new Int32Array(S).fill(-1);
+    words.forEach((_, i) => inside.fill(i, first[i], after(i)));
+    for (const j of path) if (inside[j] >= 0) len[inside[j]]++;
+    const rate = len.map((n, i) => n / size(i)).sort()[words.length >> 1];
+    const natural = (p, i, k) => count(p, i) >= LEAST * rate * size(i) && count(p, i) + count(p, k) >= LEAST * rate * (size(i) + size(k));
+    // A short sound right after a short quiet is the release of the word's own last letter.
+    const own = ([a, b], next) => b - a < 8 && next - b < 10 && sound(next, T) < 2;
+    // After the last word
+    const near = first[words.length - 3], least = path.findIndex(j => j >= near) + spoken(words.slice(-3).join(''));
+    const cut = list.find(([a, b], i) => a > least && a > T - 750 && done[a] > -1e29 && done[a] - so[a + 1] > -SLACK && sound(b, T) > 1 && !own([a, b], list[i + 1]?.[0] ?? T)
+      && natural(trace(a, S - tail[a]), words.length - 1, words.length - 2));
+    if (cut) { to = Math.min(T, cut[0] + 2); path = trace(to - 1, S - tail[to - 1]); }
+    // Before the first word: the same search backwards, from a word that is surely in its place
+    const w = Math.min(12, words.length - 1), stop = first[w], ta = path.findIndex(j => j >= stop);
+    if (ta > 0 && ta < 1500) {
+      let g = new Float64Array(stop + 1).fill(-1e30), h = new Float64Array(stop + 1);
+      const open = new Float64Array(ta + 1).fill(-1e30), step = Array(ta);
+      g[path[ta]] = 0;
+      for (let t = ta - 1; t >= 0; t--) {
+        const go = step[t] = new Uint8Array(stop + 1);
+        for (let j = 0; j <= stop; j++) {
+          let b = g[j], k = 0;
+          if (j + 1 <= stop && g[j + 1] > b) { b = g[j + 1]; k = 1; }
+          if (j + 2 <= stop && skip[j + 1] && g[j + 2] > b) { b = g[j + 2]; k = 2; }
+          h[j] = b + E[t * Q + id[j]]; go[j] = k;
+        }
+        [g, h] = [h, g];
+        open[t] = Math.max(g[0], g[1]);
+        if (g[1] > g[0]) step[t].alone = 1;
+      }
+      let whole = 0;
+      const rest = new Float64Array(ta + 1);
+      for (let t = ta - 1; t >= 0; t--) rest[t] = whole += E[t * Q + id[path[t]]];
+      const third = path.findIndex(j => j >= first[Math.min(3, w)]) - spoken(words.slice(0, 3).join(''));
+      const onward = f => { const p = path.slice(); let j = step[f].alone ? 1 : 0; p.fill(0, 0, f); for (let t = f; t < ta; t++) { p[t] = j; j += step[t][j]; } return p; };
+      const c = list.filter(([a, b]) => b < third && b < ta && open[b - 1] - rest[b - 1] > -SLACK && sound(0, a) > 1 && natural(onward(b - 1), 0, 1)).at(-1);
+      if (c) { from = Math.max(0, c[1] - 2); path = onward(from); }
+    }
+  }
+  const enter = new Float64Array(S).fill(-1);
+  for (let t = to - 1; t >= from; t--) enter[path[t]] = t;
+  const out = first.map(f => enter[f] < 0 ? -1 : enter[f] > from ? enter[f] * HOP / SR + .025 : from * HOP / SR);      // the search marks words 25 ms early on average
+  for (let i = out.length - 1, x = to * HOP / SR; i >= 0; i--) { if (out[i] < 0) out[i] = x; x = out[i]; }
+  return { starts: out.map(x => Math.round(x * 1000) / 1000), score, from: from * HOP / SR, to: to < T ? to * HOP / SR : pcm.length / 24000 };
 }
 
 onmessage = async ({ data: { id, pcm, words, voice } }) => {

@@ -383,8 +383,11 @@ const LOCAL = (() => {
   // Where one recording ends and the next begins. Without this a recording can start or stop in the middle of a sound, which is heard as a click,
   // or carry a small noise of the voice's own after the last word. Every recording gets the same short quiet at both ends.
   const LEAD = 2400, TAIL = 4800;
-  function ends(x, starts, words) {
-    x = x.slice();
+  // from, to: where the text itself is said, in seconds (align.js). What is outside, loud or not, is left out.
+  function ends(x, starts, words, from = 0, to = Infinity) {
+    const skipped = Math.floor(from * 24000);
+    x = x.slice(skipped, Math.min(x.length, Math.ceil(to * 24000)));
+    starts = starts.map(s => Math.max(0, s - skipped / 24000));
     const n = Math.floor(x.length / H), hush = (a, b) => { for (let i = a; i < b; i++) x[i] = Math.round((Math.random() * 2 - 1) * 9); };
     const db = Float64Array.from({ length: n }, (_, i) => { let s = 0; for (let k = i * H; k < i * H + H; k++) s += x[k] * x[k]; return 10 * Math.log10(s / H / 2 ** 30 + 1e-12); });
     const sp = db.slice().sort()[Math.floor(.9 * n)] ?? 0;
@@ -398,15 +401,16 @@ const LOCAL = (() => {
       if (quiet === 84 && e - s < 200 && s * H / 24000 > starts.at(-1) + .3 && db.slice(s, e).every(v => v < sp - 8)) hush(s * H, x.length);
     }
     const quiet = pauses(x), first = quiet[0]?.[0] === 0 ? quiet[0][1] * H : 0, last = quiet.length && quiet.at(-1)[1] === n ? quiet.at(-1)[0] * H : x.length;
-    const from = Math.max(0, first - LEAD), to = Math.min(x.length, last + TAIL), put = LEAD - (first - from), y = new Int16Array(put + to - from + TAIL - (to - last)), F = 120;
+    const p = Math.max(0, first - LEAD), q = Math.min(x.length, last + TAIL), put = LEAD - (first - p), y = new Int16Array(put + q - p + TAIL - (q - last)), F = 120;
     for (let i = 0; i < y.length; i++) y[i] = Math.round((Math.random() * 2 - 1) * 9);
-    for (let i = from; i < to; i++) {
-      const d = Math.min(i - from, to - 1 - i), g = d < F ? .5 - .5 * Math.cos(Math.PI * (d + .5) / F) : 1;
-      y[put + i - from] = Math.round(x[i] * g + y[put + i - from] * (1 - g));
+    for (let i = p; i < q; i++) {
+      const d = Math.min(i - p, q - 1 - i), g = d < F ? .5 - .5 * Math.cos(Math.PI * (d + .5) / F) : 1;
+      y[put + i - p] = Math.round(x[i] * g + y[put + i - p] * (1 - g));
     }
     const seconds = y.length / 24000;
-    return { pcm: y, starts: starts.map(s => Math.min(seconds, Math.max(0, Math.round((s + (put - from) / 24000) * 1000) / 1000))) };
+    return { pcm: y, starts: starts.map(s => Math.min(seconds, Math.max(0, Math.round((s + (put - p) / 24000) * 1000) / 1000))) };
   }
+  const left = (x, { from, to }) => { const a = from, b = x.length / 24000 - to; return a > .15 || b > .15 ? `, noise cut: ${a.toFixed(1)} s before, ${b.toFixed(1)} s after` : ''; };
   // The samples alone. A sound file has a header, and sometimes a label after the sound; played as samples, both are a burst of noise.
   function samples(u) {
     const v = new DataView(u.buffer, u.byteOffset, u.byteLength);
@@ -448,9 +452,9 @@ const LOCAL = (() => {
       for (const c of chunks) { raw.set(c, o); o += c.length; }
       const pcm = polish(new Int16Array(raw.buffer, 0, raw.length >> 1)), seconds = pcm.length / 24000, per = seconds / words.join('').length;
       if (per < .045 || per > .25) { note(`${m}: ${seconds.toFixed(0)} s for ${words.length} words, rejected`); last = Error('ההקראה יצאה משובשת. נסה שוב.'); continue; }
-      const { starts, score } = await timing(pcm, words, voice), e = ends(pcm, starts, words);
-      await keep(stem, await wav(e.pcm, 24000), { starts: e.starts, seconds: e.pcm.length / 24000, model: m, clean: 2, timed: 2 });
-      note(`${m}: ${words.length} words, ${seconds.toFixed(0)} s, made in ${((Date.now() - t0) / 1000).toFixed(1)} s, score ${score.toFixed(1)}`);
+      const t = await timing(pcm, words, voice), { score } = t, e = ends(pcm, t.starts, words, t.from, t.to);
+      await keep(stem, await wav(e.pcm, 24000), { starts: e.starts, seconds: e.pcm.length / 24000, model: m, clean: 3, timed: 2 });
+      note(`${m}: ${words.length} words, ${seconds.toFixed(0)} s, made in ${((Date.now() - t0) / 1000).toFixed(1)} s, score ${score.toFixed(1)}${left(pcm, t)}`);
       return;
     }
     throw last;
@@ -526,18 +530,17 @@ const LOCAL = (() => {
     const { text, where, n: said } = speech(b.segments[n].paras, skip), stem = `${b.id}_${hash(text)}_${voice}`;
     let r = await read('voices', stem);
     if (!r) { await (jobs[stem] ||= record(stem, text, voice).finally(() => delete jobs[stem])); r = await read('voices', stem); }
-    // Recorded by an earlier version: the sound stays, but its pauses and ends are cleaned, and the words of English are timed again by their own model.
-    if (r.model && (r.clean !== 2 || (r.timed !== 2 && !hebrew(text)))) {
+    // Recorded by an earlier version: the sound stays, but its pauses and ends are cleaned, and its words are timed again.
+    if (r.model && r.clean !== 3) {
       await (jobs[stem] ||= (async () => {
         const f = await read('files', stem), v = await read('voices', stem);
         if (!f || new DataView(f).getUint32(0) !== 0x52494646) return;
         const words = text.split(/\s+/).filter(Boolean);
-        let x = new Int16Array(f, 44), { starts } = v;
+        let x = new Int16Array(f, 44);
         if (!v.clean) x = polish(x);
-        if (v.timed !== 2 && !hebrew(text)) ({ starts } = await timing(x, words, voice));
-        const e = v.clean === 2 ? { pcm: x, starts } : ends(x, starts, words);
-        await keep(stem, await wav(e.pcm, 24000), { ...v, starts: e.starts, seconds: e.pcm.length / 24000, clean: 2, timed: 2 });
-        note('an older recording was cleaned and timed again');
+        const t = await timing(x, words, voice), e = ends(x, t.starts, words, t.from, t.to);
+        await keep(stem, await wav(e.pcm, 24000), { ...v, starts: e.starts, seconds: e.pcm.length / 24000, clean: 3, timed: 2 });
+        note('an older recording was cleaned and timed again' + left(x, t));
       })().finally(() => delete jobs[stem]));
       r = await read('voices', stem);
     }
