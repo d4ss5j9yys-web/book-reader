@@ -216,7 +216,7 @@ const ART=['<circle cx="36" cy="109" r="13" fill="C"/><path d="M0 128Q45 98 85 1
  '<path d="M80 178V100" stroke="F" stroke-width="2.4"/><path d="M80 124Q50 124 42 96Q74 94 80 124ZM80 142Q112 142 120 112Q86 112 80 142ZM80 166Q48 166 38 138Q72 134 80 166Z" fill="A"/>'],
  TONE=[['#3f6b4a','#f3f7ee','#335a3d','#284a31','#e8c778'],['#a9c4d2','#1d3440','#8fb0c1','#789cb0','#f7f3e3'],['#e3b79a','#4a2716','#d19a78','#c0835f','#f8ead9'],['#efe3bf','#43391a','#dccb95','#c8b577','#c9793f'],['#56707f','#f2f6f7','#48606e','#3a505d','#e8c778'],['#c5d0a4','#2b3518','#aabb83','#92a568','#f7f3e3']];
 function cover(id){let h=7;for(const c of id)h=(h*31+c.charCodeAt(0))>>>0;const [bg,f,x,y,z]=TONE[h%TONE.length],to={A:x,B:y,C:z,F:f};return{bg,f,svg:'<svg viewBox="0 0 160 178" preserveAspectRatio="xMidYMax slice" aria-hidden="true">'+ART[(h>>>8)%ART.length].replace(/"([ABCF])"/g,(_,k)=>`"${to[k]}"`)+'</svg>'}}
-async function openBook(id,v,play){try{enter(await api('book/'+id));show(v);if(v==='reader'){place(cur,true);if(play&&words.length)playFrom(cur)}}catch(x){fail(x)}}
+async function openBook(id,v,play){try{enter(await api('book/'+id));show(v);if(v==='reader'){place(cur,true);if(play&&words.length){await fresh;if(book?.id===id&&!want)playFrom(cur)}}}catch(x){fail(x)}}
 const at=b=>{const p=+store('pg-'+b.id);return p?`עמוד ${Math.min(p,b.pages)} מתוך ${b.pages}`:b.pages===1?'עמוד אחד':b.pages+' עמודים'};
 async function home(){stop();turn++;book=null;show('home');try{const l=await api('books');$('#manage').hidden=!l.length;$('#plus').hidden=l.length<4;if(!l.length&&managing){managing=false;$('#manage').textContent='מחיקת ספרים'}
  const last=!managing&&l.find(b=>b.id===store('last')&&store('pg-'+b.id));$('#cont').hidden=!last;if(last){$('#cont b').textContent='המשך: '+last.title;$('#cont small').textContent=at(last);$('#cont').onclick=()=>openBook(last.id,'reader',true)}
@@ -224,7 +224,7 @@ async function home(){stop();turn++;book=null;show('home');try{const l=await api
   if(!managing){d.textContent=at(b);const s=document.createElement('span');s.textContent='⋯';s.setAttribute('aria-hidden','true');s.style.fontSize='20px';d.append(s);d.setAttribute('aria-label',`${at(b)}. העמודים של ${b.title}`);d.onclick=()=>openBook(b.id,'pages');return r}
   d.textContent='מחק';d.style.cssText='border:1px solid var(--line);justify-content:center;border-radius:12px;margin-top:6px';d.setAttribute('aria-label','מחק את '+b.title);sureTap(d,'בטוח?',async()=>{await post(`book/${b.id}/remove`);await home();say('הספר נמחק',4000)});return r}),$('#new'));$('#new').hidden=managing}catch(e){fail(e)}}
 $('#new').onclick=$('#plus').onclick=()=>$('#add').showModal();/* no value may be returned here: false would cancel every tap inside */$('#addclose').onclick=()=>$('#add').close();$('#add').onclick=e=>{if(e.target===$('#add'))$('#add').close()};
-function enter(b){stop();turn++;book=b;store('last',b.id);$('#strip').hidden=true;$('#tune').hidden=true;$('#speed').setAttribute('aria-expanded',false);words=[];first=[];segs={};seg=-1;shown=0;hungry=false;a.removeAttribute('src');$('#text').replaceChildren();cur=+store('at-'+b.id)||0;update(b);cur=Math.min(cur,Math.max(0,words.length-1));prepare(words[cur]?words[cur].c:0)}
+let fresh;function enter(b){fresh=null;stop();turn++;book=b;store('last',b.id);$('#strip').hidden=true;$('#tune').hidden=true;$('#speed').setAttribute('aria-expanded',false);words=[];first=[];segs={};seg=-1;shown=0;hungry=false;a.removeAttribute('src');$('#text').replaceChildren();cur=+store('at-'+b.id)||0;update(b);cur=Math.min(cur,Math.max(0,words.length-1));if(b.stale){say('מעדכן את הטקסט מהקובץ…');fresh=post(`book/${b.id}/refresh`).then(r=>{if(book?.id===r.id){say('');update(r)}},e=>{note('refresh: '+e.message);if(book?.id===b.id){say('');prepare(words[cur]?.c??0)}})}else prepare(words[cur]?words[cur].c:0)}
 const busy=b=>b.pages.some(p=>p.state==='wait'||p.state==='work'||p.again);
 let pollT;function poll(){clearTimeout(pollT);if(book&&(busy(book)||sending))pollT=setTimeout(async()=>{const id=book&&book.id;try{const b=await api('book/'+id);if(book&&book.id===id)update(b)}catch{}poll()},900)}
 // Segments are append-only, so new pages join the end and nothing the reader sees moves.
@@ -238,8 +238,8 @@ function update(b){if(!book||b.id!==book.id)return;if((b.rev||0)!==(book.rev||0)
  drawPages();if(hungry&&first[seg+1]!==undefined){hungry=false;say('');playFrom(first[seg+1])}else if(hungry)atEnd();
  if(want||!$('#reader').hidden)prepare(words[cur]?words[cur].c:0);poll()}
 // A page was read again or corrected: draw everything anew and find the same place by its words.
-function redo(b){$('#strip').hidden=true;const on=want,at=words.slice(cur,cur+3).map(w=>w.textContent),was=cur;stop();turn++;book=b;words=[];first=[];segs={};seg=-1;shown=0;a.key='';$('#text').replaceChildren();update(b);
- let best=Math.min(was,words.length-1);for(let d=0;d<400;d++){const i=[was-d,was+d].find(i=>words[i]&&at.every((t,k)=>words[i+k]?.textContent===t));if(i!==undefined){best=i;break}}
+function redo(b){$('#strip').hidden=true;const on=want,near=words.slice(cur,cur+8).map(w=>w.textContent),was=cur;stop();turn++;book=b;words=[];first=[];segs={};seg=-1;shown=0;a.key='';$('#text').replaceChildren();update(b);
+ let best=Math.min(was,words.length-1);seek:for(const [n,far] of [[8,words.length+was],[3,400]]){const at=near.slice(0,n);for(let d=0;d<far;d++){const i=[was-d,was+d].find(i=>words[i]&&at.every((t,k)=>words[i+k]?.textContent===t));if(i!==undefined){best=i;break seek}}}
  cur=Math.max(0,best);if(words[cur]){place(cur,true);if(on)playFrom(cur)}drawPages()}
 let fixing=null;async function fix(p,i){try{const {text}=await api(`book/${book.id}/page/${p.id}/text`);fixing=p.id;$('#fixno').textContent='תיקון עמוד '+(i+1);$('#fixtext').value=text;$('#fiximg').hidden=!p.photo;$('#fiximg').src=p.photo?await LOCAL.photo(p.id):'';$('#fixagain').hidden=!p.photo;$('#fix').showModal();$('#fixno').focus();$('#fix').scrollTop=$('#fixtext').scrollTop=0}catch(e){fail(e)}}
 let drawn='',target=null;const LABEL={wait:'בתור',work:'מזהה טקסט…',ok:'מוכן',error:''};
@@ -291,7 +291,7 @@ async function playFrom(i,one){if(!words[i])return;clearTimeout(gap);a.pause();w
  try{m=await get(c)}catch(e){if(me===turn){stop();fail(e)}return}finally{clearTimeout(slow)}
  if(me!==turn)return;say('');prepare(c);for(const k in segs){const n=parseInt(k);if(n<c-1||n>c+2){const p=segs[k];delete segs[k];p.then(x=>URL.revokeObjectURL(x.url),()=>{})}}
  if(a.key!==c+kind()+book.id){a.key=c+kind()+book.id;a.src=m.url;await new Promise(r=>{a.onloadedmetadata=a.onerror=r;a.load()});if(me!==turn)return}
- seg=c;a.starts=m.starts;for(let k=0;k<m.starts.length;k++)words[first[c]+k]?.classList.toggle('mute',m.mute.includes(k));a.end=m.seconds;a.currentTime=Math.max(0,m.starts[i-first[c]]-.02);a.defaultPlaybackRate=a.playbackRate=one?Math.min(rate,.7):rate;single=one?i:null;a.held=-1;
+ seg=c;a.starts=m.starts;for(let k=0;k<m.starts.length;k++)words[first[c]+k]?.classList.toggle('mute',m.mute.includes(k));a.end=m.seconds;a.currentTime=i===first[c]?0:Math.max(0,m.starts[i-first[c]]-.02);a.defaultPlaybackRate=a.playbackRate=one?Math.min(rate,.7):rate;single=one?i:null;a.held=-1;
  try{await a.play()}catch(e){if(me===turn){stop();if(e.name==='NotAllowedError')say('לחץ שוב על כפתור ההקראה',4000)}}}
 const until=i=>{const k=i-first[seg]+1;return k<a.starts.length?a.starts[k]-.03:1e9};
 function tick(){requestAnimationFrame(tick);if(!want||a.paused||!a.starts||seg<0||a.readyState<2)return;const t=a.currentTime,S=a.starts;
@@ -302,7 +302,7 @@ async function atEnd(){if(book.pages.length&&book.pages.some(p=>p.state==='error
  if(busy(book)||sending){hungry=true;say(book.held||'ממתין לעמוד הבא…');poll();return}
  if(book.tail){try{const n=book.segments.length,r=await post(`book/${book.id}/flush`);if(!book||book.id!==r.id||!want)return;hungry=r.segments.length>n;update(r);if(r.segments.length>n)return}catch(e){stop();fail(e);return}}
  stop();say('סוף העמודים. להוספת עמודים: הסמל משמאל למטה.',6000)}
-a.onended=()=>{if(!want||seg<0)return;if(single!==null)return stop();const n=first[seg+1];if(n===undefined)atEnd();else document.hidden&&!step?playFrom(n):gap=setTimeout(()=>want&&playFrom(n),step?600:120)};
+a.onended=()=>{if(!want||seg<0)return;if(single!==null)return stop();const n=first[seg+1];if(n===undefined)atEnd();else document.hidden&&!step?playFrom(n):gap=setTimeout(()=>want&&playFrom(n),step?600:60)};
 $('#play').onclick=()=>{if(want){turn++;say('');stop()}else playFrom(cur>=words.length-1?0:cur);if(side.matches)tools(false)};$('#eplay').onclick=()=>$('#play').click();$('#edots').onclick=()=>{tools(true);$('#play').focus({preventScroll:true})};
 // Turning the phone lays the text out anew: come back to the same word.
 side.onchange=()=>{tools(false);if(book&&!$('#reader').hidden)requestAnimationFrame(()=>place(cur,true))};

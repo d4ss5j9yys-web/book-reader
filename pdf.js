@@ -94,7 +94,8 @@ const PDF = (() => {
     const m = a.match(/([A-Za-z\d]+)[-‐]$/), n = b.match(/^[A-Za-z\d]+/);
     if (!m || !n) return a + ' ' + b;
     if (/\d$/.test(m[1]) || /^[A-Z\d]/.test(n[0])) return a + b;
-    return (compound.has((m[1] + '-' + n[0]).toLowerCase()) ? a : a.slice(0, -1)) + b;
+    const real = n[0] === 'based' || (/^cross$/i.test(m[1]) && n[0] === 'sectional') || (m[1].length > 3 && /^(?:corrected|oriented|focused|directed)$/.test(n[0]));
+    return (real || compound.has((m[1] + '-' + n[0]).toLowerCase()) ? a : a.slice(0, -1)) + b;
   }
   // Some publishers' symbol fonts store "=" as "0": a font that never holds another digit or a letter.
   function equals(raw) {

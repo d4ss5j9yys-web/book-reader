@@ -122,9 +122,23 @@ const LOCAL = (() => {
     if (!b.title && b.segments.length) b.title = b.segments[0].paras.join(' ').replaceAll('# ', '').split(/\s+/).slice(0, 6).join(' ');
     return save(b);
   }
+  // Books opened by an earlier version keep the text it found in the PDF. The file is on the phone, so its text is taken again, once.
+  // Pages corrected by hand or read from a picture stay as they are.
+  const TEXT = 2, stale = b => (b.text || 1) < TEXT && b.pages.some(p => p.pdf && p.source === 'pdf' && p.state === 'ok');
+  const fresher = {};
+  const refresh = b => fresher[b.id] ||= (async () => {
+    const mine = p => p.pdf && p.source === 'pdf' && p.state === 'ok' && !p.again, now = new Map;
+    for (const id of new Set(b.pages.filter(mine).map(p => p.pdf))) now.set(id, await PDF.texts(id, () => pdfFile(id)));
+    if (!books[b.id]) return;
+    let n = 0;
+    for (const p of b.pages.filter(mine)) { const t = now.get(p.pdf)?.[p.n - 1]; if (typeof t === 'string' && clean(t) !== p.text) { p.text = clean(t); n++; } }
+    b.text = TEXT;
+    note(`pdf text taken again: ${n} pages changed`);
+    await (n ? rebuild(b) : save(b));
+  })().finally(() => delete fresher[b.id]);
   const rebuild = b => { Object.assign(b, { segments: [], next: 0, tail: '', rev: (b.rev || 0) + 1 }); return settle(b); };
   const view = b => ({
-    id: b.id, title: b.title || 'ספר חדש', rev: b.rev || 0, tail: b.tail,
+    id: b.id, title: b.title || 'ספר חדש', rev: b.rev || 0, tail: b.tail, stale: stale(b),
     segments: b.segments.map(s => ({ ...s, paras: s.paras.map(shown), heads: s.paras.flatMap((p, i) => p.startsWith('# ') ? [i] : []) })),
     held: resting() ? hold.why : '',
     pages: b.pages.map(p => ({ id: p.id, state: p.state, error: p.error, weak: WEAK.includes(p.source), again: !!p.again, photo: !!(p.photo || p.pdf), pdf: p.pdf ? p.n : 0, empty: p.state === 'ok' && !p.text })),
@@ -366,6 +380,50 @@ const LOCAL = (() => {
     }
     return y;
   }
+  // Where one recording ends and the next begins. Without this a recording can start or stop in the middle of a sound, which is heard as a click,
+  // or carry a small noise of the voice's own after the last word. Every recording gets the same short quiet at both ends.
+  const LEAD = 2400, TAIL = 4800;
+  function ends(x, starts, words) {
+    x = x.slice();
+    const n = Math.floor(x.length / H), hush = (a, b) => { for (let i = a; i < b; i++) x[i] = Math.round((Math.random() * 2 - 1) * 9); };
+    const db = Float64Array.from({ length: n }, (_, i) => { let s = 0; for (let k = i * H; k < i * H + H; k++) s += x[k] * x[k]; return 10 * Math.log10(s / H / 2 ** 30 + 1e-12); });
+    const sp = db.slice().sort()[Math.floor(.9 * n)] ?? 0;
+    // A noise that is not a word: short, clearly weaker than the speech, after a long quiet that follows the last word.
+    if (n > 200 && starts.length && !/[\d/–-]/.test(words.at(-1))) {
+      let e = n;
+      while (e && db[e - 1] < sp - 40) e--;
+      let s = e, quiet = 0;
+      while (s && quiet < 84) { s--; quiet = db[s] < sp - 40 ? quiet + 1 : 0; }
+      s += quiet;
+      if (quiet === 84 && e - s < 200 && s * H / 24000 > starts.at(-1) + .3 && db.slice(s, e).every(v => v < sp - 8)) hush(s * H, x.length);
+    }
+    const quiet = pauses(x), first = quiet[0]?.[0] === 0 ? quiet[0][1] * H : 0, last = quiet.length && quiet.at(-1)[1] === n ? quiet.at(-1)[0] * H : x.length;
+    const from = Math.max(0, first - LEAD), to = Math.min(x.length, last + TAIL), put = LEAD - (first - from), y = new Int16Array(put + to - from + TAIL - (to - last)), F = 120;
+    for (let i = 0; i < y.length; i++) y[i] = Math.round((Math.random() * 2 - 1) * 9);
+    for (let i = from; i < to; i++) {
+      const d = Math.min(i - from, to - 1 - i), g = d < F ? .5 - .5 * Math.cos(Math.PI * (d + .5) / F) : 1;
+      y[put + i - from] = Math.round(x[i] * g + y[put + i - from] * (1 - g));
+    }
+    const seconds = y.length / 24000;
+    return { pcm: y, starts: starts.map(s => Math.min(seconds, Math.max(0, Math.round((s + (put - from) / 24000) * 1000) / 1000))) };
+  }
+  // The samples alone. A sound file has a header, and sometimes a label after the sound; played as samples, both are a burst of noise.
+  function samples(u) {
+    const v = new DataView(u.buffer, u.byteOffset, u.byteLength);
+    if (u.length < 12 || v.getUint32(0) !== 0x52494646) return u;
+    for (let o = 12; o + 8 <= u.length;) {
+      const size = v.getUint32(o + 4, true);
+      if (v.getUint32(o) === 0x64617461) return u.subarray(o + 8, Math.min(u.length, o + 8 + size));
+      o += 8 + size + (size & 1);
+    }
+    return u.subarray(44);
+  }
+  // The sound and what is known about it are saved together or not at all.
+  async function keep(stem, sound, about) {
+    const t = (await db).transaction(['files', 'voices'], 'readwrite');
+    t.objectStore('files').put(sound, stem); t.objectStore('voices').put(about, stem);
+    return new Promise((ok, no) => { t.oncomplete = ok; t.onerror = t.onabort = () => no(t.error?.name === 'QuotaExceededError' ? Error('נגמר המקום בטלפון. מחק ספרים ישנים.') : t.error || Error('השמירה נכשלה')); });
+  }
   async function record(stem, text, voice) {
     const words = text.split(/\s+/).filter(Boolean), used = [];
     if (!words.length) { await write('files', stem, await wav(new Int16Array(7200), 24000)); return write('voices', stem, { starts: [], seconds: .3 }); }
@@ -385,14 +443,13 @@ const LOCAL = (() => {
         else { m = LIVE; chunks = await liveAudio(text, voice); }
       } catch (e) { if (e.quota && m !== LIVE && free(LIVE)) continue; throw last || e; }
       used.push(m);
+      chunks = chunks.map(samples);
       let raw = new Uint8Array(chunks.reduce((n, c) => n + c.length, 0)), o = 0;
       for (const c of chunks) { raw.set(c, o); o += c.length; }
-      if (String.fromCharCode(...raw.slice(0, 4)) === 'RIFF') raw = raw.slice(44);
       const pcm = polish(new Int16Array(raw.buffer, 0, raw.length >> 1)), seconds = pcm.length / 24000, per = seconds / words.join('').length;
       if (per < .045 || per > .25) { note(`${m}: ${seconds.toFixed(0)} s for ${words.length} words, rejected`); last = Error('ההקראה יצאה משובשת. נסה שוב.'); continue; }
-      const { starts, score } = await timing(pcm, words, voice);
-      await write('files', stem, await wav(pcm, 24000));
-      await write('voices', stem, { starts, seconds, model: m, clean: 1, timed: 2 });
+      const { starts, score } = await timing(pcm, words, voice), e = ends(pcm, starts, words);
+      await keep(stem, await wav(e.pcm, 24000), { starts: e.starts, seconds: e.pcm.length / 24000, model: m, clean: 2, timed: 2 });
       note(`${m}: ${words.length} words, ${seconds.toFixed(0)} s, made in ${((Date.now() - t0) / 1000).toFixed(1)} s, score ${score.toFixed(1)}`);
       return;
     }
@@ -455,29 +512,32 @@ const LOCAL = (() => {
       if (best.same < .85) { if (error) block(LIVE, 6e5); throw error ? oops(NOQUOTA, { quota: 1 }) : Error('ההקראה יצאה משובשת. נסה שוב.'); }
       return best.chunks;
     }));
-    return parts.flatMap((c, i) => i ? [new Uint8Array(12000), ...c] : c);
+    return parts.flatMap((c, i) => {
+      const u = new Uint8Array(c.reduce((n, x) => n + x.length, 0) & ~1);
+      let o = 0;
+      for (const x of c) { u.set(x.subarray(0, u.length - o), o); o += x.length; }
+      const s = new Int16Array(u.buffer), F = Math.min(120, s.length >> 1);
+      for (let k = 0; k < F; k++) { const g = .5 - .5 * Math.cos(Math.PI * (k + .5) / F); s[k] *= g; s[s.length - 1 - k] *= g; }      // no click where the parts meet
+      return i ? [new Uint8Array(12000), u] : [u];
+    });
   }
   const jobs = {};
   async function narrated(b, n, voice, skip) {
     const { text, where, n: said } = speech(b.segments[n].paras, skip), stem = `${b.id}_${hash(text)}_${voice}`;
     let r = await read('voices', stem);
     if (!r) { await (jobs[stem] ||= record(stem, text, voice).finally(() => delete jobs[stem])); r = await read('voices', stem); }
-    if (!r.clean && r.model) {                                                 // recorded before pauses were cleaned
-      await (jobs[stem] ||= (async () => {
-        const f = await read('files', stem);
-        if (f && new DataView(f).getUint32(0) === 0x52494646) await write('files', stem, await wav(polish(new Int16Array(f, 44)), 24000));
-        await write('voices', stem, { ...r, clean: 1 });
-        note('pauses cleaned in an older recording');
-      })().finally(() => delete jobs[stem]));
-    }
-    // English recorded before the words of English had a timing model of their own: the sound stays, only the word times are found again.
-    if (r.model && r.timed !== 2 && !hebrew(text)) {
+    // Recorded by an earlier version: the sound stays, but its pauses and ends are cleaned, and the words of English are timed again by their own model.
+    if (r.model && (r.clean !== 2 || (r.timed !== 2 && !hebrew(text)))) {
       await (jobs[stem] ||= (async () => {
         const f = await read('files', stem), v = await read('voices', stem);
         if (!f || new DataView(f).getUint32(0) !== 0x52494646) return;
-        const { starts } = await timing(new Int16Array(f, 44), text.split(/\s+/).filter(Boolean), voice);
-        await write('voices', stem, { ...v, starts, timed: 2 });
-        note('word times found again in an English recording');
+        const words = text.split(/\s+/).filter(Boolean);
+        let x = new Int16Array(f, 44), { starts } = v;
+        if (!v.clean) x = polish(x);
+        if (v.timed !== 2 && !hebrew(text)) ({ starts } = await timing(x, words, voice));
+        const e = v.clean === 2 ? { pcm: x, starts } : ends(x, starts, words);
+        await keep(stem, await wav(e.pcm, 24000), { ...v, starts: e.starts, seconds: e.pcm.length / 24000, clean: 2, timed: 2 });
+        note('an older recording was cleaned and timed again');
       })().finally(() => delete jobs[stem]));
       r = await read('voices', stem);
     }
@@ -520,7 +580,7 @@ const LOCAL = (() => {
     const [path, qs] = url.split('?'), q = new URLSearchParams(qs), s = path.split('/'), post = o.method === 'POST', skip = q.get('cite') !== '1';
     if (s[0] === 'books') {
       if (!post) return Object.values(books).filter(b => b.pages.length).sort((a, b) => b.time - a.time).map(b => ({ id: b.id, title: b.title || 'ספר חדש', pages: b.pages.length }));
-      const id = rid(), b = books[id] = { id, title: '', voice: q.get('voice') || 'f', pages: [], next: 0, tail: '', segments: [] };
+      const id = rid(), b = books[id] = { id, title: '', voice: q.get('voice') || 'f', pages: [], next: 0, tail: '', segments: [], text: TEXT };
       await save(b);
       return view(b);
     }
@@ -548,6 +608,7 @@ const LOCAL = (() => {
         if (first && b.segments.length) narrated(b, 0, b.voice || 'f', true).catch(() => {});
         return view(b);
       }
+      case 'refresh': if (stale(b)) await refresh(b); return view(b);
       case 'flush': await settle(b, true); return view(b);
       case 'title': b.title = o.body.trim().slice(0, 80) || b.title; await save(b); return view(b);
       case 'say': return narrated(b, +s[3], s[4], skip);
@@ -604,6 +665,6 @@ const LOCAL = (() => {
   }
   return {
     api, note, notes, key, check, talk, audio: id => link(id, 'audio/wav'), photo,
-    used: async () => (await navigator.storage?.estimate?.())?.usage || 0, test: { polish, pauses, hash, speech, split, clean, timing, pagesOf, settle, blocked, wav, write, books },
+    used: async () => (await navigator.storage?.estimate?.())?.usage || 0, test: { ends, samples, polish, pauses, hash, speech, split, clean, timing, pagesOf, settle, blocked, wav, write, books },
   };
 })();
