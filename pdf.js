@@ -197,5 +197,5 @@ const PDF = (() => {
   // One job at a time, so that no file is closed while a page of it is being drawn.
   let chain = Promise.resolve();
   const alone = f => { const p = chain.then(f); chain = p.catch(() => {}); return p; };
-  return { texts: (id, source, progress) => alone(async () => texts(await open(id, source), progress)), picture: (id, source, n, max) => alone(async () => within(picture(await open(id, source), n, max), 6e4)) };
+  return { plain, SOURCES, texts: (id, source, progress) => alone(async () => texts(await open(id, source), progress)), picture: (id, source, n, max) => alone(async () => within(picture(await open(id, source), n, max), 6e4)) };
 })();

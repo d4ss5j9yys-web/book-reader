@@ -112,7 +112,7 @@ const LOCAL = (() => {
       const carried = !!b.tail;
       let text = (b.tail + (p.text.startsWith('# ') ? '\n\n' : ' ') + p.text).trim();
       b.tail = '';
-      if (!END.test(text) && !text.split('\n').at(-1).startsWith('# ')) {      // a sentence cut at the page's end waits for the next page
+      if (!p.whole && !END.test(text) && !text.split('\n').at(-1).startsWith('# ')) {      // a sentence cut at the page's end waits for the next page (a Word page always ends with a whole paragraph)
         const m = [...text.matchAll(new RegExp(GAP, 'gu'))].at(-1), cut = Math.max(m ? m.index + m[0].length : 0, text.lastIndexOf('\n') + 1), rest = count(text.slice(cut));
         if (cut && rest > 0 && rest < 60) { b.tail = text.slice(cut).trim(); text = text.slice(0, cut).trim(); }
       }
@@ -138,7 +138,7 @@ const LOCAL = (() => {
   })().finally(() => delete fresher[b.id]);
   const rebuild = b => { Object.assign(b, { segments: [], next: 0, tail: '', rev: (b.rev || 0) + 1 }); return settle(b); };
   const view = b => ({
-    id: b.id, title: b.title || 'ספר חדש', rev: b.rev || 0, tail: b.tail, stale: stale(b),
+    id: b.id, title: b.title || 'ספר חדש', rev: b.rev || 0, cover: b.cover || 0, tail: b.tail, stale: stale(b),
     segments: b.segments.map(s => ({ ...s, paras: s.paras.map(shown), heads: s.paras.flatMap((p, i) => p.startsWith('# ') ? [i] : []) })),
     held: resting() ? hold.why : '',
     pages: b.pages.map(p => ({ id: p.id, state: p.state, error: p.error, weak: WEAK.includes(p.source), again: !!p.again, photo: !!(p.photo || p.pdf), pdf: p.pdf ? p.n : 0, empty: p.state === 'ok' && !p.text })),
@@ -567,7 +567,7 @@ const LOCAL = (() => {
   }
 
   // ---------- the addresses the screen uses ----------
-  const books = {};
+  const books = {}, named = f => (f || '').replace(/\.(?:pdf|do[ct][xm]?)$/i, '').replace(/_+/g, ' ').trim().slice(0, 80);
   let loaded;
   const load = () => loaded ||= (async () => {
     for (const k of await keysOf('books')) {
@@ -582,7 +582,7 @@ const LOCAL = (() => {
     await load();
     const [path, qs] = url.split('?'), q = new URLSearchParams(qs), s = path.split('/'), post = o.method === 'POST', skip = q.get('cite') !== '1';
     if (s[0] === 'books') {
-      if (!post) return Object.values(books).filter(b => b.pages.length).sort((a, b) => b.time - a.time).map(b => ({ id: b.id, title: b.title || 'ספר חדש', pages: b.pages.length }));
+      if (!post) return Object.values(books).filter(b => b.pages.length).sort((a, b) => b.time - a.time).map(b => ({ id: b.id, title: b.title || 'ספר חדש', pages: b.pages.length, cover: b.cover || 0 }));
       const id = rid(), b = books[id] = { id, title: '', voice: q.get('voice') || 'f', pages: [], next: 0, tail: '', segments: [], text: TEXT };
       await save(b);
       return view(b);
@@ -604,13 +604,27 @@ const LOCAL = (() => {
         const l = text.map((t, i) => ({ id: rid(), pdf: id, n: i + 1, state: t === null ? 'wait' : 'ok', text: t === null ? '' : clean(t), source: 'pdf' }));
         if (!books[b.id]) { await dropPdf(id); throw Error('הספר נמחק'); }
         b.pages.push(...l);
-        b.title ||= (q.get('name') || '').replace(/\.pdf$/i, '').replace(/_+/g, ' ').trim().slice(0, 80);
+        b.title ||= named(q.get('name'));
         try { await settle(b); } catch (e) { b.pages = b.pages.filter(p => !l.includes(p)); await dropPdf(id).catch(() => {}); await rebuild(b).catch(() => {}); throw e; }
         note(`pdf: ${l.length} pages, ${l.filter(p => p.state === 'wait').length} to read from pictures`);
         for (const p of l) if (p.state === 'wait') queueRead(b, p);
         if (first && b.segments.length) narrated(b, 0, b.voice || 'f', true).catch(() => {});
         return view(b);
       }
+      case 'word': {
+        const first = !b.segments.length, l = (await WORD.pages(o.body)).map(t => ({ id: rid(), state: 'ok', text: clean(t), source: 'word', whole: true }));
+        if (!books[b.id]) throw Error('הספר נמחק');
+        b.pages.push(...l);
+        b.title ||= named(q.get('name'));
+        try { await settle(b); } catch (e) { b.pages = b.pages.filter(p => !l.includes(p)); await rebuild(b).catch(() => {}); throw e; }
+        note(`word: ${l.length} pages`);
+        if (first && b.segments.length) narrated(b, 0, b.voice || 'f', true).catch(() => {});
+        return view(b);
+      }
+      case 'cover':                                                               // a picture for the shelf; with no picture, back to the drawn cover
+        if (o.body) { await write('files', b.id + '_cover', await o.body.arrayBuffer()); b.cover = Date.now(); } else { b.cover = 0; await drop('files', b.id + '_cover'); }
+        await save(b);
+        return view(b);
       case 'refresh': if (stale(b)) await refresh(b); return view(b);
       case 'flush': await settle(b, true); return view(b);
       case 'title': b.title = o.body.trim().slice(0, 80) || b.title; await save(b); return view(b);
@@ -648,7 +662,7 @@ const LOCAL = (() => {
     }
     await write('files', p.id, await o.body.arrayBuffer());                    // a photo
     p.photo = true;
-    delete p.pdf;
+    delete p.pdf; delete p.whole;
     if (p.state === 'ok') p.again = true; else Object.assign(p, { state: 'wait', error: null });
     await save(b);
     if (!line.some(([, x]) => x === p)) queueRead(b, p);
@@ -667,7 +681,7 @@ const LOCAL = (() => {
     if (!r.ok) throw Error('Google לא מקבלת את המפתח הזה. ודא שהעתקת את כולו.');
   }
   return {
-    api, note, notes, key, check, talk, audio: id => link(id, 'audio/wav'), photo,
+    api, note, notes, key, check, talk, audio: id => link(id, 'audio/wav'), cover: id => link(id + '_cover', 'image/jpeg'), photo,
     used: async () => (await navigator.storage?.estimate?.())?.usage || 0, test: { ends, samples, polish, pauses, hash, speech, split, clean, timing, pagesOf, settle, blocked, wav, write, books },
   };
 })();
