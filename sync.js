@@ -141,6 +141,7 @@ const SYNC = (() => {
   async function filesOf(b) {
     const l = b.pages.filter(p => p.photo).map(p => ({ key: p.id, v: `${p.id}@${p.pv || 0}` }));
     for (const id of new Set(b.pages.map(p => p.pdf).filter(Boolean))) { l.push({ key: id, v: id }); const f = await read('files', id); if (f?.size) for (let i = 0; i * L.PIECE < f.size; i++) l.push({ key: `${id}.${i}`, v: `${id}.${i}` }); }
+    for (const key of L.inksOf(b)) l.push({ key, v: key, ink: true });
     if (b.cover) l.push({ key: b.id + '_cover', v: `${b.id}_cover@${b.cover}` });
     return l;
   }
@@ -213,6 +214,7 @@ const SYNC = (() => {
     }
     for (const b of Object.values(books)) {
       if (!b.pages.length || S.docs[b.id]?.sig === sig(b)) continue;
+      for (const f of await plan(b, false)) if (f.ink && f.up) await upload(b, f);      // a drawing goes before the note that shows it
       const d = { ...paper(b), time: b.time }, name = await docName(b.id), body = await squeeze(te.encode(JSON.stringify(d)), CompressionStream), seq = await send(name, await seal(name, {}, body), S.remote[name] || 0);
       if (!seq) { again = true; return; }                                        // changed there meanwhile: take that first, then send again
       S.remote[name] = seq; S.docs[b.id] = { base: baseOf(d), sig: sigOf(d) }; await persist();

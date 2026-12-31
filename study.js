@@ -58,13 +58,14 @@
   let painted = '';
   function paint() {
     if (!book) return;
-    const now = JSON.stringify([book.id, book.rev, words.length, marks().map(m => [m.id, m.at, m.n, m.color, !!m.note])]);
+    const now = JSON.stringify([book.id, book.rev, words.length, marks().map(m => [m.id, m.at, m.n, m.color, !!m.note, !!m.ink])]);
     if (now === painted && (!words.length || !words[0].fresh)) return;
     painted = now; if (words[0]) words[0].fresh = false;
     for (const e of T.querySelectorAll('.m-y,.m-g,.m-b,.m-p,.noted')) e.classList.remove('m-y', 'm-g', 'm-b', 'm-p', 'noted');
     spot.clear();
-    for (const m of marks()) { const i = find(m); spot.set(m.id, i); if (i >= 0) for (let k = i; k < i + m.n; k++) { const c = words[k]?.classList; if (!c) break; c.remove('m-y', 'm-g', 'm-b', 'm-p'); c.add('m-' + (m.color || 'y')); if (m.note.trim()) c.add('noted'); } }
+    for (const m of marks()) { const i = find(m); spot.set(m.id, i); if (i >= 0) for (let k = i; k < i + m.n; k++) { const c = words[k]?.classList; if (!c) break; c.remove('m-y', 'm-g', 'm-b', 'm-p'); c.add('m-' + (m.color || 'y')); if (has(m)) c.add('noted'); } }
   }
+  const has = m => !!(m.note.trim() || m.ink);
   const sorted = () => marks().sort((a, b) => (spot.get(a.id) < 0) - (spot.get(b.id) < 0) || spot.get(a.id) - spot.get(b.id) || a.time - b.time);
   async function keep(id, m) {
     clearTimeout(timers.get(m.id)); timers.delete(m.id);
@@ -75,10 +76,10 @@
   document.addEventListener('visibilitychange', () => document.hidden && flush()); addEventListener('pagehide', flush);
   const make = (at, n, color, note = '') => ({ id: LOCAL.rid(), at, n, page: pageAt(at), text: n ? quote(at, n) : quote(at, 6), color, note, time: Date.now() });
   const grow = t => { t.style.height = 'auto'; if (t.scrollHeight) t.style.height = t.scrollHeight + 2 + 'px'; };
-  let listed = '';
+  let listed = '', waitT;
   function list(force) {
     if (!book || !paned() || tab !== 'notes') return;
-    const l = sorted(), now = JSON.stringify([book.id, l.map(m => [m.id, m.color, spot.get(m.id)])]), box = $('#marks');
+    const l = sorted(), now = JSON.stringify([book.id, l.map(m => [m.id, m.color, m.ink, spot.get(m.id)])]), box = $('#marks');
     $('#outs').hidden = !l.length;
     if (now === listed && !force || box.contains(document.activeElement) && document.activeElement.tagName === 'TEXTAREA') return;                                        // never redrawn under the typing hand
     listed = now;
@@ -87,11 +88,15 @@
       const d = el('div', 'mk ' + (m.n ? m.color || 'y' : '')), t = el('textarea'), end = el('div', 'end'), go = el('button', '', `עמוד ${m.page}`), del = el('button', '', 'מחק'), i = spot.get(m.id), id = book.id;
       d.dataset.id = m.id;
       if (m.n) { const q = el('button', 'q', bare(m.text)); q.onclick = () => jump(spot.get(m.id)); q.disabled = i < 0; d.append(q); }
+      if (m.ink) {
+        const w = el('button', 'drawn', 'כתב יד…'); w.setAttribute('aria-label', 'הערה בכתב יד. נגיעה פותחת לעריכה'); w.onclick = () => byHand(m.id); d.append(w);
+        INK.load(id, m).then(s => { if (!s) { w.textContent = 'כתב היד עוד לא הגיע מהמכשיר השני'; clearTimeout(waitT); waitT = setTimeout(() => list(true), 15000); return; } if (!s.length) return void w.remove(); const b = INK.picture(s, 1), k = Math.min(.8, ((box.clientWidth || 360) - 54) / b.units.w), r = Math.min(3, devicePixelRatio || 1), c = INK.picture(s, k * r); c.style.width = c.width / r + 'px'; w.replaceChildren(c); }, () => w.textContent = 'כתב היד לא נפתח');
+      }
       t.value = m.note; t.rows = 1; t.dir = 'auto'; t.placeholder = m.n ? 'הערה…' : 'נקודה'; t.setAttribute('aria-label', m.n ? 'הערה על הקטע' : 'נקודה');
       t.oninput = () => { grow(t); const x = { ...(drafts.get(m.id) || marks().find(y => y.id === m.id) || m), note: t.value }; drafts.set(m.id, x); clearTimeout(timers.get(m.id)); timers.set(m.id, setTimeout(keep, 500, id, x)); paint(); };
       go.onclick = () => jump(spot.get(m.id)); go.disabled = i < 0; if (i < 0) go.textContent += ' · הטקסט השתנה';
       sureTap(del, 'למחוק?', async () => { clearTimeout(timers.get(m.id)); timers.delete(m.id); change([{ ...(marks().find(x => x.id === m.id) || m), gone: true }]); });
-      end.append(go, del); d.append(t, end); return d;
+      if (!m.ink) { const h = el('button', '', 'כתב יד'); h.onclick = () => byHand(m.id); end.append(go, h, del); } else end.append(go, del); d.append(t, end); return d;
     }));
     for (const t of box.querySelectorAll('textarea')) grow(t);
   }
@@ -99,6 +104,28 @@
   const write = id => { pane(true, 'notes'); const t = $(`#marks [data-id="${id}"] textarea`); t?.focus(); t?.scrollIntoView({ block: 'center' }); };
   function point() { const t = $('#point'), v = t.value.trim(); if (!v || !words.length) return; t.value = ''; const m = make(here(), 0, '', v); put(m); $(`#marks [data-id="${m.id}"]`)?.scrollIntoView({ block: 'nearest' }); }
   $('#pointadd').onclick = point;
+  // Writing by hand: on a note that exists, or a new point at the place being read. The drawing is a file; the note holds its version.
+  // If the note was deleted on another device meanwhile, what was written is kept as a new one.
+  async function byHand(id) {
+    const b = book.id, m0 = id && marks().find(m => m.id === id), at = m0 ? 0 : here(), first = m0?.ink ? await INK.load(b, m0).catch(() => null) : [];
+    if (book?.id !== b) return;
+    if (!first) return say('כתב היד עוד לא הגיע מהמכשיר השני.', 4000);
+    let mine = m0?.id;
+    if (!wide.matches) pane(false);
+    choose(null);
+    INK.open(m0?.n ? bare(m0.text) : `נקודה, עמוד ${m0 ? m0.page : pageAt(at)}`, first, strokes => {
+      if (book?.id !== b) return;
+      const m = mine ? marks().find(x => x.id === mine) : null;
+      if (!m && !strokes.length) return;                                         // nothing was written
+      if (!strokes.length) { if (!m.n && !m.note.trim()) { mine = null; put({ ...m, gone: true }); } else put({ ...m, ink: 0 }); return; }
+      const next = { ...(m || (m0 ? { ...m0, id: LOCAL.rid() } : make(at, 0, ''))), ink: Date.now() }, key = INK.keyOf(b, next);
+      mine = next.id; INK.cache.set(key, strokes);
+      LOCAL.inside.write('files', key, new TextEncoder().encode(JSON.stringify({ v: 1, strokes })).buffer).catch(fail);      // the drawing before this one is cleared at the next start, when the note is surely kept
+      put(next);
+    });
+  }
+  $('#pointink').onclick = () => words.length && byHand();
+  $('#inkshare').onclick = () => { const f = new File([INK.png(INK.strokes).bytes], 'כתב יד.png', { type: 'image/png' }); hand({ files: [f] }, () => saveAs(f)); };
   $('#point').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); point(); } };
 
   // ---------- marking ----------
@@ -107,7 +134,7 @@
   const pencil = () => store('pencil') === '1', fingers = () => (store('fingermark') ?? (pencil() ? '0' : '1')) === '1';
   const done = [];                                                               // what can be undone: for each step, the marks as they were before it
   function change(list) { done.push(list.map(m => ({ id: m.id, was: marks().find(x => x.id === m.id) }))); if (done.length > 50) done.shift(); for (const m of list) put(m); showTools(); }
-  function undo() { const l = done.pop(); choose(null); if (!l) return; for (const { id, was } of l.reverse()) { const now = marks().find(m => m.id === id); if (was) put({ ...was, note: now?.note || was.note }); else if (now) put({ ...now, gone: true }); } showTools(); say('בוטל', 1200); }
+  function undo() { const l = done.pop(); choose(null); if (!l) return; for (const { id, was } of l.reverse()) { const now = marks().find(m => m.id === id); if (was) put({ ...was, note: now?.note || was.note, ink: now ? now.ink : was.ink }); else if (now) put({ ...now, gone: true }); } showTools(); say('בוטל', 1200); }
   function choose(p, quiet) {                                                    // quiet: the words are already marked, only the buttons are offered for a moment
     clearTimeout(pickT);
     for (const w of T.querySelectorAll('.pick')) w.classList.remove('pick');
@@ -179,7 +206,7 @@
   const ends = m => [spot.get(m.id), spot.get(m.id) + m.n - 1];
   // A stroke that touches a mark of the same colour makes it longer; notes are kept.
   function stroke(from, to) {
-    const near = marks().filter(m => m.n && spot.get(m.id) >= 0 && m.color === ink && ends(m)[0] <= to && ends(m)[1] >= from), first = near.find(m => m.note.trim()) || near[0];
+    const near = marks().filter(m => m.n && spot.get(m.id) >= 0 && m.color === ink && ends(m)[0] <= to && ends(m)[1] >= from).filter((m, i, l) => !m.ink || m === l.find(x => x.ink)), first = near.find(m => m.ink) || near.find(has) || near[0];      // two drawings are not joined
     if (!first) { const m = make(from, to - from + 1, ink); change([m]); return m; }
     const m = { ...cut(first, Math.min(from, ...near.map(m => ends(m)[0])), Math.max(to, ...near.map(m => ends(m)[1]))), note: near.map(m => m.note.trim()).filter(Boolean).join('\n') };
     change([...near.filter(x => x !== first).map(x => ({ ...x, gone: true })), m]); return m;
@@ -190,7 +217,7 @@
     for (const m of marks()) {
       if (!m.n || spot.get(m.id) < 0 || only && m.id !== only) continue;
       const [a, z] = ends(m); if (z < from || a > to) continue;
-      if (a < from) { l.push(cut(m, a, from - 1)); if (z > to) l.push({ ...make(to + 1, z - to, m.color) }); } else if (z > to) l.push(cut(m, to + 1, z)); else if (m.note.trim()) kept = true; else l.push({ ...m, gone: true });
+      if (a < from) { l.push(cut(m, a, from - 1)); if (z > to) l.push({ ...make(to + 1, z - to, m.color) }); } else if (z > to) l.push(cut(m, to + 1, z)); else if (has(m)) kept = true; else l.push({ ...m, gone: true });
     }
     if (l.length) change(l);
     if (kept) say('לסימון הזה יש הערה, ולכן הוא נשאר. אפשר למחוק אותו ברשימת ההערות.', 5000);
@@ -201,6 +228,7 @@
   }
   $('#pick').onclick = e => { const c = e.target.closest('[data-c]')?.dataset.c; if (c && pick) mark(c); };
   $('#picknote').onclick = () => pick && write(mark().id);
+  $('#pickink').onclick = () => pick && byHand(mark().id);
   $('#pickplay').onclick = () => { const i = pick?.from; choose(null); if (i !== undefined) playFrom(i); };
   $('#pickx').onclick = () => choose(null);
   $('#pickdel').onclick = () => { const m = marks().find(m => m.id === pick?.id); choose(null); if (m) change([{ ...m, gone: true }]); };
@@ -257,26 +285,30 @@
     for (const m of sorted()) { const i = spot.get(m.id), t = i < 0 ? '' : h.findLast(x => x.i <= i)?.t || ''; if (!out.length || out.at(-1).t !== t) out.push({ t, l: [] }); out.at(-1).l.push(m); }
     return out;
   }
-  const asText = () => [book.title, ...groups().map(g => [...(g.t ? [g.t] : []), ...g.l.map(m => m.n ? `• "${bare(m.text)}" (עמ' ${m.page})` + (m.note.trim() ? '\n   ← ' + m.note.trim().replace(/\n/g, '\n   ') : '') : `• ${m.note.trim()} (עמ' ${m.page})`)].join('\n'))].join('\n\n');
+  const drawn = m => m.ink ? '[הערה בכתב יד, מצורפת בייצוא ל-Word]' : '', noteOf = m => [m.note.trim(), drawn(m)].filter(Boolean).join('\n');
+  const asText = () => [book.title, ...groups().map(g => [...(g.t ? [g.t] : []), ...g.l.map(m => m.n ? `• "${bare(m.text)}" (עמ' ${m.page})` + (noteOf(m) ? '\n   ← ' + noteOf(m).replace(/\n/g, '\n   ') : '') : `• ${noteOf(m)} (עמ' ${m.page})`)].join('\n'))].join('\n\n');
   const copy = async () => { try { await navigator.clipboard.writeText(asText()); say('ההערות הועתקו', 3000); } catch { say('ההעתקה לא הצליחה', 4000); } };
   async function hand(data, other) { try { if (!navigator.share || !(navigator.canShare?.(data) ?? true)) return other(); await navigator.share(data); } catch (e) { if (e.name !== 'AbortError') { note('share: ' + e.message); other(); } } }
   const saveAs = f => { const a = el('a'), u = URL.createObjectURL(f); a.href = u; a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(u), 60000); };
   const fileName = t => (t || 'ספר').replace(/[\\/:*?"<>|\n]+/g, ' ').trim().slice(0, 60);
-  function asWord() {
+  async function asWord() {
+    const id = book.id, pics = new Map; for (const m of marks()) if (m.ink) { const s = await INK.load(id, m).catch(() => null); if (s?.length) pics.set(m.id, { n: pics.size + 1, ...INK.png(s) }); }
     const x = t => t.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]), he = t => (t.match(/[א-ת]/g) || []).length >= (t.match(/[A-Za-z]/g) || []).length;
     const run = (t, rtl, pr = '') => `<w:r><w:rPr>${pr}${rtl ? '<w:rtl/>' : ''}</w:rPr>${t.split('\n').map(l => `<w:t xml:space="preserve">${x(l)}</w:t>`).join('<w:br/>')}</w:r>`;
     const p = (style, t, pr = '', more = '') => { const r = he(t); return `<w:p><w:pPr><w:pStyle w:val="${style}"/>${r ? '<w:bidi/>' : ''}</w:pPr>${run(t, r, pr)}${more ? run(more, true, '<w:color w:val="6B7564"/><w:sz w:val="18"/><w:szCs w:val="18"/>') : ''}</w:p>`; };
+    const image = q => { const k = Math.min(5760, 7600000 / q.h), cx = Math.round(q.w * k), cy = Math.round(q.h * k), t = `כתב יד ${q.n}`, A = 'http://schemas.openxmlformats.org/drawingml/2006/'; return `<w:p><w:pPr><w:bidi/></w:pPr><w:r><w:drawing><wp:inline xmlns:wp="${A}wordprocessingDrawing" distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:docPr id="${q.n}" name="${t}" descr="${t}"/><a:graphic xmlns:a="${A}main"><a:graphicData uri="${A}picture"><pic:pic xmlns:pic="${A}picture"><pic:nvPicPr><pic:cNvPr id="${q.n}" name="${t}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="ink${q.n}" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`; };
     const FILL = { y: 'F9E7AD', g: 'C5E4C4', b: 'C2DBF2', p: 'F5D1DB' }, doc = [p('Title', book.title)];
     for (const g of groups()) {
       if (g.t) doc.push(p('Heading1', g.t));
-      for (const m of g.l) { const page = ` (עמ' ${m.page})`; if (!m.n) { doc.push(p('ListBullet', m.note.trim(), '', page)); continue; } doc.push(p('Quote', bare(m.text), `<w:shd w:val="clear" w:color="auto" w:fill="${FILL[m.color] || FILL.y}"/>`, page)); if (m.note.trim()) doc.push(p('ListBullet', m.note.trim())); }
+      for (const m of g.l) { const page = ` (עמ' ${m.page})`, pic = pics.has(m.id) ? [image(pics.get(m.id))] : m.ink ? [p('ListBullet', '[כתב היד עוד לא הגיע למכשיר הזה]')] : []; if (!m.n) { doc.push(p('ListBullet', m.note.trim() || 'כתב יד', '', page), ...pic); continue; } doc.push(p('Quote', bare(m.text), `<w:shd w:val="clear" w:color="auto" w:fill="${FILL[m.color] || FILL.y}"/>`, page)); if (m.note.trim()) doc.push(p('ListBullet', m.note.trim())); doc.push(...pic); }
     }
     const NS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"', HEAD = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>', TYPE = 'application/vnd.openxmlformats-officedocument.wordprocessingml.', REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships', PKG = 'http://schemas.openxmlformats.org/package/2006/';
     const style = (id, name, ppr, rpr) => `<w:style w:type="paragraph" w:styleId="${id}"><w:name w:val="${name}"/><w:basedOn w:val="Normal"/><w:qFormat/><w:pPr>${ppr}</w:pPr><w:rPr>${rpr}</w:rPr></w:style>`, big = n => `<w:b/><w:bCs/><w:sz w:val="${n}"/><w:szCs w:val="${n}"/>`;
     const z = ZIP.maker();
-    z.add('[Content_Types].xml', `${HEAD}<Types xmlns="${PKG}content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="${TYPE}document.main+xml"/><Override PartName="/word/styles.xml" ContentType="${TYPE}styles+xml"/><Override PartName="/word/numbering.xml" ContentType="${TYPE}numbering+xml"/></Types>`);
+    z.add('[Content_Types].xml', `${HEAD}<Types xmlns="${PKG}content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Override PartName="/word/document.xml" ContentType="${TYPE}document.main+xml"/><Override PartName="/word/styles.xml" ContentType="${TYPE}styles+xml"/><Override PartName="/word/numbering.xml" ContentType="${TYPE}numbering+xml"/></Types>`);
     z.add('_rels/.rels', `${HEAD}<Relationships xmlns="${PKG}relationships"><Relationship Id="rId1" Type="${REL}/officeDocument" Target="word/document.xml"/></Relationships>`);
-    z.add('word/_rels/document.xml.rels', `${HEAD}<Relationships xmlns="${PKG}relationships"><Relationship Id="rId1" Type="${REL}/styles" Target="styles.xml"/><Relationship Id="rId2" Type="${REL}/numbering" Target="numbering.xml"/></Relationships>`);
+    z.add('word/_rels/document.xml.rels', `${HEAD}<Relationships xmlns="${PKG}relationships"><Relationship Id="rId1" Type="${REL}/styles" Target="styles.xml"/><Relationship Id="rId2" Type="${REL}/numbering" Target="numbering.xml"/>${[...pics.values()].map(q => `<Relationship Id="ink${q.n}" Type="${REL}/image" Target="media/ink${q.n}.png"/>`).join('')}</Relationships>`);
+    for (const q of pics.values()) z.add(`word/media/ink${q.n}.png`, q.bytes);
     z.add('word/styles.xml', `${HEAD}<w:styles ${NS}><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial"/><w:sz w:val="24"/><w:szCs w:val="24"/><w:lang w:val="en-US" w:bidi="he-IL"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="120" w:line="320" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>${style('Title', 'Title', '<w:spacing w:after="240"/>', big(40))}${style('Heading1', 'heading 1', '<w:keepNext/><w:spacing w:before="320" w:after="120"/><w:outlineLvl w:val="0"/>', big(30))}${style('Quote', 'Quote', '<w:spacing w:before="160" w:after="80"/>', '')}${style('ListBullet', 'List Bullet', '<w:numPr><w:numId w:val="1"/></w:numPr>', '')}</w:styles>`);
     z.add('word/numbering.xml', `${HEAD}<w:numbering ${NS}><w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="bullet"/><w:lvlText w:val="•"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="500" w:hanging="300"/></w:pPr></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num></w:numbering>`);
     z.add('word/document.xml', `${HEAD}<w:document ${NS}><w:body>${doc.join('')}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1304" w:right="1304" w:bottom="1304" w:left="1304" w:header="708" w:footer="708" w:gutter="0"/><w:bidi/></w:sectPr></w:body></w:document>`);
@@ -284,7 +316,7 @@
     return new File([z.done(type)], fileName('הערות - ' + book.title) + '.docx', { type });
   }
   $('#tonotes').onclick = () => hand({ text: asText() }, copy);
-  $('#toword').onclick = () => { const f = asWord(); hand({ files: [f] }, () => saveAs(f)); };
+  $('#toword').onclick = async () => { const f = await asWord().catch(fail); if (f) hand({ files: [f] }, () => saveAs(f)); };
   $('#tocopy').onclick = copy;
 
   // ---------- a book to another device and back ----------
@@ -318,9 +350,9 @@
   // ---------- keyboard ----------
   addEventListener('keydown', e => {
     if (!reading() || !tablet.matches || document.querySelector('dialog[open]')) return;
-    if ((e.metaKey || e.ctrlKey) && e.code === 'KeyZ' && !e.shiftKey && !/INPUT|TEXTAREA/.test(e.target.tagName)) { e.preventDefault(); undo(); return; }
+    if ((e.metaKey || e.ctrlKey) && e.code === 'KeyZ' && !e.shiftKey && !/INPUT|TEXTAREA/.test(e.target.tagName)) { e.preventDefault(); if (INK.on) INK.undo(); else undo(); return; }
     if ((e.metaKey || e.ctrlKey) && e.code === 'KeyF' && !focused()) { e.preventDefault(); pane(true, 'find'); $('#findin').focus(); $('#findin').select(); return; }
-    if (e.key === 'Escape') { if (/INPUT|TEXTAREA/.test(e.target.tagName)) e.target.blur(); else if (pick) choose(null); else if (marking) mode(false); return; }
+    if (e.key === 'Escape') { if (/INPUT|TEXTAREA/.test(e.target.tagName)) e.target.blur(); else if (INK.on) INK.close(); else if (pick) choose(null); else if (marking) mode(false); return; }
     if (e.metaKey || e.ctrlKey || e.altKey || /INPUT|TEXTAREA/.test(e.target.tagName) || !words.length) return;
     if (e.code === 'ArrowRight') { e.preventDefault(); $('#again').click(); }
     if (e.code === 'ArrowLeft') { e.preventDefault(); const { to } = sentence(cur); if (words[to + 1]) playFrom(to + 1); }
@@ -338,6 +370,6 @@
     list();
     if (tab === 'src') source();
   };
-  study.leave = () => { flush(); if (pick || marking) mode(false); done.length = 0; dismissed = false; hover(); $('#ret').hidden = $('#goon').hidden = true; own = null; seen = ''; shownBook = ''; painted = ''; listed = ''; $('#findin').value = ''; $('#hits').replaceChildren(); $('#findn').textContent = ''; $('#marks').replaceChildren(); $('#toc').replaceChildren(); $('#srcbox').replaceChildren(); if (!wide.matches) pane(false); };
+  study.leave = () => { INK.close(); clearTimeout(waitT); flush(); if (pick || marking) mode(false); done.length = 0; dismissed = false; hover(); $('#ret').hidden = $('#goon').hidden = true; own = null; seen = ''; shownBook = ''; painted = ''; listed = ''; $('#findin').value = ''; $('#hits').replaceChildren(); $('#findn').textContent = ''; $('#marks').replaceChildren(); $('#toc').replaceChildren(); $('#srcbox').replaceChildren(); if (!wide.matches) pane(false); };
   const shown = show; show = v => { shown(v); if (v === 'reader' && book) requestAnimationFrame(() => { list(true); if (tab === 'toc' && paned()) contents(); source(); }); };
 })();

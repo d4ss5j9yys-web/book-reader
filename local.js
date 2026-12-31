@@ -574,6 +574,8 @@ const LOCAL = (() => {
   let loaded;
   const load = () => loaded ||= (async () => {
     for (const k of await keysOf('books')) goOn(books[k] = await read('books', k));
+    const used = new Set(Object.values(books).flatMap(inksOf));
+    for (const k of await keysOf('files')) if (/^\w+_ink_\w+$/.test(k) && !used.has(k)) await drop('files', k);      // drawings of deleted notes, kept until now for undo
     navigator.storage?.persist?.();
   })();
   // Pages that another device is already reading (far) are left to it for half an hour, so that the quota is not used twice.
@@ -585,7 +587,8 @@ const LOCAL = (() => {
   }
   // A highlight, a note on it, or a point written beside the text. What was deleted leaves a trace, so that another device deletes it too.
   const str = (v, n) => String(v ?? '').slice(0, n), whole = v => Math.max(0, Math.floor(+v) || 0);
-  const marked = m => ({ id: str(m.id, 24), at: whole(m.at), n: whole(m.n), page: whole(m.page), text: str(m.text, 5e4), color: /^[ygbp]$/.test(m.color) ? m.color : '', note: str(m.note, 5e4), time: whole(m.time), ...(m.gone ? { gone: true, text: '', note: '' } : {}) });
+  const marked = m => ({ id: str(m.id, 24), at: whole(m.at), n: whole(m.n), page: whole(m.page), text: str(m.text, 5e4), color: /^[ygbp]$/.test(m.color) ? m.color : '', note: str(m.note, 5e4), time: whole(m.time), ...(whole(m.ink) && !m.gone ? { ink: whole(m.ink) } : {}), ...(m.gone ? { gone: true, text: '', note: '' } : {}) });
+  const inksOf = b => (b.marks || []).filter(m => m.ink && !m.gone).map(m => `${b.id}_ink_${m.id}_${m.ink}`);
 
   // ---------- a book as one file, for another device ----------
   async function pack(id, { sound, place }, progress) {
@@ -740,7 +743,7 @@ const LOCAL = (() => {
     if (!r.ok) throw Error('Google לא מקבלת את המפתח הזה. ודא שהעתקת את כולו.');
   }
   return {
-    api, cloud, inside: { books, read, write, drop, keysOf, hash, speech, settle, rebuild, marked, goOn, forget, load, keep, PIECE }, pack, unpack, rid, note, notes, key, check, talk, audio: id => link(id, 'audio/wav'), cover: id => link(id + '_cover', 'image/jpeg'), photo,
+    api, cloud, file: got, inside: { inksOf, books, read, write, drop, keysOf, hash, speech, settle, rebuild, marked, goOn, forget, load, keep, PIECE }, pack, unpack, rid, note, notes, key, check, talk, audio: id => link(id, 'audio/wav'), cover: id => link(id + '_cover', 'image/jpeg'), photo,
     used: async () => (await navigator.storage?.estimate?.())?.usage || 0, test: { ends, samples, polish, pauses, hash, speech, split, clean, timing, pagesOf, settle, blocked, wav, write, books },
   };
 })();
