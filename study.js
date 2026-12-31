@@ -96,7 +96,8 @@
       t.oninput = () => { grow(t); const x = { ...(drafts.get(m.id) || marks().find(y => y.id === m.id) || m), note: t.value }; drafts.set(m.id, x); clearTimeout(timers.get(m.id)); timers.set(m.id, setTimeout(keep, 500, id, x)); paint(); };
       go.onclick = () => jump(spot.get(m.id)); go.disabled = i < 0; if (i < 0) go.textContent += ' · הטקסט השתנה';
       sureTap(del, 'למחוק?', async () => { clearTimeout(timers.get(m.id)); timers.delete(m.id); change([{ ...(marks().find(x => x.id === m.id) || m), gone: true }]); });
-      if (!m.ink) { const h = el('button', '', 'כתב יד'); h.onclick = () => byHand(m.id); end.append(go, h, del); } else end.append(go, del); d.append(t, end); return d;
+      if (m.n) { const c = el('button', '', 'העתק'); c.onclick = () => copyOnly(i < 0 ? bare(m.text) : passage(i, i + m.n - 1)); end.append(c); }
+      if (!m.ink) { const h = el('button', '', 'כתב יד'); h.onclick = () => byHand(m.id); end.prepend(go); end.append(h, del); } else { end.prepend(go); end.append(del); } d.append(t, end); return d;
     }));
     for (const t of box.querySelectorAll('textarea')) grow(t);
   }
@@ -225,7 +226,7 @@
     if (drag?.id !== e.pointerId) return;
     const d = drag, i = d.from; drag = null; delete T.dataset.ink; swallow = true; setTimeout(() => swallow = false, 60); if (d.pen) penAt = Date.now(); clearTimeout(d.hold);
     if (d.fan) return void aim(d.x, d.y)?.click();                               // lifted on a tool: chosen; lifted in place: the fan stays open
-    if (d.moved) { const { from, to } = pick; choose(null); if (ink === 'x') return erase(from, to); const m = stroke(from, to); return focused() ? undefined : choose({ from: m.at, to: m.at + m.n - 1, id: m.id }, true); }
+    if (d.moved) { const { from, to } = pick; choose(null); if (ink === 'x') return erase(from, to); const m = stroke(from, to); return choose({ from: m.at, to: m.at + m.n - 1, id: m.id }, true); }
     if (i === undefined) return choose(null);
     const m = marks().filter(m => m.n && spot.get(m.id) <= i && i < spot.get(m.id) + m.n).at(-1);
     if (ink === 'x') return m && erase(spot.get(m.id), spot.get(m.id) + m.n - 1, m.id);
@@ -261,6 +262,10 @@
   $('#pick').onclick = e => { const c = e.target.closest('[data-c]')?.dataset.c; if (c && pick) mark(c); };
   $('#picknote').onclick = () => pick && write(mark().id);
   $('#pickink').onclick = () => pick && byHand(mark().id);
+  // Only these words, as they are in the book: no quotation marks, page or note.
+  const passage = (from, to) => { let t = ''; for (let i = from; i <= to && words[i]; i++) t += (i === from ? '' : words[i].parentNode === words[i - 1].parentNode ? ' ' : '\n') + words[i].textContent; return t.split('\n').map(bare).join('\n'); };
+  async function copyOnly(text) { try { await navigator.clipboard.writeText(text); say('הקטע הועתק', 1800); } catch (e) { note('copy: ' + e.message); say('ההעתקה לא הצליחה', 4000); } }
+  $('#pickcopy').onclick = () => { if (!pick) return; const { from, to } = pick; choose(null); copyOnly(passage(from, to)); };
   $('#pickplay').onclick = () => { const i = pick?.from; choose(null); if (i !== undefined) playFrom(i); };
   $('#pickx').onclick = () => choose(null);
   $('#pickdel').onclick = () => { const m = marks().find(m => m.id === pick?.id); choose(null); if (m) change([{ ...m, gone: true }]); };
@@ -411,6 +416,7 @@
   addEventListener('keydown', e => {
     if (!reading() || !tablet.matches || document.querySelector('dialog[open]')) return;
     if ((e.metaKey || e.ctrlKey) && e.code === 'KeyZ' && !e.shiftKey && !/INPUT|TEXTAREA/.test(e.target.tagName)) { e.preventDefault(); if (INK.on) INK.undo(); else undo(); return; }
+    if ((e.metaKey || e.ctrlKey) && e.code === 'KeyC' && pick && !String(getSelection()) && !/INPUT|TEXTAREA/.test(e.target.tagName)) { e.preventDefault(); $('#pickcopy').click(); return; }
     if ((e.metaKey || e.ctrlKey) && e.code === 'KeyF' && !focused()) { e.preventDefault(); pane(true, 'find'); $('#findin').focus(); $('#findin').select(); return; }
     if (e.key === 'Escape') { if (e.defaultPrevented) return; if (/INPUT|TEXTAREA/.test(e.target.tagName)) e.target.blur(); else if (study.esc()) {} else if (marking && !focused()) mode(false); return; }
     if (e.metaKey || e.ctrlKey || e.altKey || /INPUT|TEXTAREA/.test(e.target.tagName) || !words.length) return;
