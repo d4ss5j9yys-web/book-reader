@@ -126,7 +126,11 @@ dialog{margin:auto;border-radius:26px}
 #srcbox{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:12px 18px}#srcbox img{width:100%;display:block;border-radius:4px}#srcbox.big img{width:240%;max-width:none}
 #pick,#ret{position:fixed;z-index:5;bottom:calc(var(--foot) + 14px);left:calc(var(--pane) + (100vw - var(--pane))/2);transform:translateX(-50%);background:var(--deep);color:var(--deepon);border:0;border-radius:26px;box-shadow:0 6px 24px #0004}
 #pick{padding:6px 10px;gap:4px;align-items:center;max-width:calc(100vw - var(--pane) - 24px)}#pick button{border:0;min-width:48px;padding:0 10px}#pick i{width:28px;height:28px;border-radius:14px;display:block;border:2px solid #fff6}
-.focus :is(#pick,#ret,#inkpad){display:none!important}
+.focus #ret{display:none!important}
+.focus.marking #rtop{display:flex;top:auto;bottom:calc(env(safe-area-inset-bottom) + 1px);left:70px;right:70px;height:48px;padding:0;background:none}.focus.marking #rtop>:not(#pens){display:none!important}
+.focus #fpen{display:flex;right:14px;bottom:calc(env(safe-area-inset-bottom) + 1px)}#fpen[aria-pressed=true]{color:var(--act)}
+#fan button{position:fixed;z-index:9;width:54px;height:54px;min-height:54px;margin:-27px 0 0 -27px;padding:0;border-radius:27px;background:var(--page);border:1px solid var(--line);box-shadow:0 4px 18px #0004;animation:fan .16s ease-out backwards}#fan i{width:32px;height:32px;border-radius:16px}#fan [data-k=y] i{background:#f2cf5b}#fan [data-k=g] i{background:#8cc98a}#fan [data-k=b] i{background:#86b8e6}#fan [data-k=p] i{background:#eba3b8}#fan [aria-pressed=true]{box-shadow:0 0 0 3px var(--act)}#fan .aim{background:var(--act);color:var(--on)}#fan button:disabled{opacity:1;color:var(--line)}
+@keyframes fan{from{transform:translate(var(--x),var(--y)) scale(.3);opacity:0}}@media(prefers-reduced-motion:reduce){#fan button{animation:none}}
 }
 @media(min-width:1000px) and (min-height:541px) and (orientation:landscape){[data-view=reader].paned:not(.focus){--pane:clamp(340px,33vw,440px)}.paned #pane{width:var(--pane);box-shadow:none}}
 </style>
@@ -183,7 +187,7 @@ dialog{margin:auto;border-radius:26px}
  <div id="page"><div id="strip" hidden></div><div id="text"></div></div>
  <div id="frame"></div>
  <div id="rtop"><button id="rlib" class="back"><svg width="22" height="22"><use href="#i-back"/></svg><span>המדף</span></button><span id="rtitle"></span><span id="pens" class="tab" role="toolbar" aria-label="כלי הסימון" hidden><button data-ink="y" aria-label="צהוב"><i style="background:#f2cf5b"></i></button><button data-ink="g" aria-label="ירוק"><i style="background:#8cc98a"></i></button><button data-ink="b" aria-label="כחול"><i style="background:#86b8e6"></i></button><button data-ink="p" aria-label="ורוד"><i style="background:#eba3b8"></i></button><button data-ink="x" aria-label="מחק"><svg width="24" height="24"><use href="#i-rub"/></svg></button><button id="undo" aria-label="בטל פעולה אחרונה"><svg width="24" height="24"><use href="#i-undo"/></svg></button></span><span class="group" style="flex:none;gap:0"><button id="marker" class="talk tab" aria-label="מצב סימון" aria-pressed="false"><svg width="24" height="24"><use href="#i-pen"/></svg></button><button id="paneb" class="talk tab" aria-label="חלונית הערות, תוכן, חיפוש ומקור" aria-pressed="false"><svg width="24" height="24"><use href="#i-pane"/></svg></button><button id="focus" class="talk" aria-label="מצב פוקוס: רק המילים"><svg width="22" height="22"><use href="#i-focus"/></svg></button><button class="talk" aria-label="הגנן: שאלה, תקלה או רעיון"><svg width="24" height="24"><use href="#i-sprout"/></svg></button></span></div>
- <button id="unfocus" class="edge" aria-label="יציאה ממצב פוקוס"><svg width="22" height="22"><use href="#i-unfocus"/></svg></button><button id="edots" class="edge" aria-label="הצג כפתורים" aria-expanded="false"><svg width="24" height="24"><use href="#i-dots"/></svg></button><button id="eplay" class="edge"><svg width="24" height="24"><use href="#i-play"/></svg></button>
+ <button id="unfocus" class="edge" aria-label="יציאה ממצב פוקוס"><svg width="22" height="22"><use href="#i-unfocus"/></svg></button><button id="fpen" class="edge" aria-label="כלי העט" aria-pressed="false"><svg width="24" height="24"><use href="#i-pen"/></svg></button><button id="edots" class="edge" aria-label="הצג כפתורים" aria-expanded="false"><svg width="24" height="24"><use href="#i-dots"/></svg></button><button id="eplay" class="edge"><svg width="24" height="24"><use href="#i-play"/></svg></button>
  <div id="bar" class="dock">
   <div id="tune" class="row" hidden><div class="group" role="group" aria-label="מהירות"><button id="slow" aria-label="לאט יותר">−</button><span id="rate"></span><button id="fast" aria-label="מהר יותר">+</button></div><button id="step">מילה־מילה</button></div>
   <div class="row"><button id="more" class="ic" aria-label="הגדרות"><svg width="28" height="28"><use href="#i-set"/></svg></button><button id="again" class="ic" aria-label="משפט אחורה"><svg width="28" height="28"><use href="#i-again"/></svg></button>
@@ -199,6 +203,7 @@ dialog{margin:auto;border-radius:26px}
  <section class="sec" data-s="src" hidden><div id="srcbox"></div><p id="srcno" class="note" role="status" style="margin:0;padding:8px 18px;text-align:center"></p><div class="foot"><div class="row"><button id="srcprev">הקודם</button><button id="srcnow">לעמוד הנקרא</button><button id="srcnext">הבא</button></div></div></section>
 </aside>
  <div id="pick" class="tab" role="toolbar" aria-label="סימון" hidden><button data-c="y" aria-label="צהוב"><i style="background:#f2cf5b"></i></button><button data-c="g" aria-label="ירוק"><i style="background:#8cc98a"></i></button><button data-c="b" aria-label="כחול"><i style="background:#86b8e6"></i></button><button data-c="p" aria-label="ורוד"><i style="background:#eba3b8"></i></button><button id="picknote">הערה</button><button id="pickink">כתב יד</button><button id="pickplay">הקרא</button><button id="pickdel">מחק</button><button id="pickx" aria-label="בטל">✕</button></div>
+ <div id="fan" role="toolbar" aria-label="מניפת כלים" hidden></div>
  <div id="inkpad" role="dialog" aria-label="כתיבה ביד" hidden><div id="inktools"><button id="inkdone" class="main">סיום</button><b id="inktitle"></b><button data-i="k" aria-label="עט כהה"><i style="background:var(--ink)"></i></button><button data-i="b" aria-label="עט כחול"><i style="background:#3f86d6"></i></button><button data-i="r" aria-label="עט אדום"><i style="background:#cf4038"></i></button><button data-i="x" aria-label="מחק"><svg width="24" height="24"><use href="#i-rub"/></svg></button><button id="inkundo" aria-label="בטל פעולה אחרונה"><svg width="24" height="24"><use href="#i-undo"/></svg></button><button id="inkshare" aria-label="שתף כתמונה"><svg width="24" height="24"><use href="#i-share"/></svg></button></div><div id="inkroll"><canvas id="inkpaper" aria-label="דף לכתיבה ביד"></canvas></div></div>
  <div id="goon" role="status" hidden><span></span><button id="goto">עבור</button><button id="goonx" aria-label="הישאר כאן">✕</button></div>
  <button id="ret" class="tab" hidden>חזרה למקום הקודם</button>
@@ -261,6 +266,11 @@ dialog{margin:auto;border-radius:26px}
   <div class="set"><button id="cloudnow">סנכרן עכשיו</button><button id="cloudleave">נתק את המכשיר</button></div>
  </div>
  <p style="margin:16px 0 0"><button id="cloudclose" class="wide">סגור</button></p>
+</dialog>
+<dialog id="out" aria-labelledby="outname">
+ <h2 id="outname"></h2>
+ <p id="outstate" class="note" role="status" style="min-height:3em"></p>
+ <p style="margin:14px 0 0;display:flex;flex-direction:column;gap:10px"><button id="outshare" class="wide main" style="min-height:56px">שתף</button><a id="outsave" class="btn wide" style="text-decoration:none;box-sizing:border-box" hidden>שמור את הקובץ</a><button id="outcopy" class="wide">העתק את ההערות</button><button id="outclose" class="wide">סגור</button></p>
 </dialog>
 <dialog id="move" aria-label="העברה למכשיר אחר">
  <h2>העברה למכשיר אחר</h2>
@@ -472,7 +482,7 @@ let pressT,long=false;const T=$('#text');T.onpointerdown=e=>{const i=e.target.i;
 T.onpointermove=e=>{if(Math.abs(e.movementX)+Math.abs(e.movementY)>6)clearTimeout(pressT)};T.onpointerup=T.onpointercancel=T.onpointerleave=()=>clearTimeout(pressT);T.oncontextmenu=e=>e.preventDefault();
 $('#reader').onclick=e=>{if(focused()){if(!e.target.closest('button')&&e.target.i===undefined&&!held)$('#play').click();return}if(side.matches&&!e.target.closest('button,#bar,#rtop')&&(tooled||e.target.i===undefined))tools(!tooled)};let tooled=false,held=false;$('#reader').addEventListener('click',()=>{tooled=document.body.classList.contains('tools');held=long},true);      // a tap beside the words shows or hides the buttons
 T.onclick=e=>{if(long){long=false;return}if(side.matches&&tooled)return;if(e.target.i!==undefined)playFrom(e.target.i)};
-onkeydown=e=>{if(e.key==='Escape'&&focused()&&!document.querySelector('dialog[open]'))focusMode(false);if(e.code==='Space'&&!$('#reader').hidden&&!/BUTTON|INPUT|TEXTAREA/.test(e.target.tagName)){e.preventDefault();$('#play').click()}};
+onkeydown=e=>{if(e.key==='Escape'&&focused()&&!document.querySelector('dialog[open]')&&!/INPUT|TEXTAREA/.test(e.target.tagName)){e.preventDefault();if(!study.esc?.())focusMode(false)}if(e.code==='Space'&&!$('#reader').hidden&&!/BUTTON|INPUT|TEXTAREA/.test(e.target.tagName)){e.preventDefault();$('#play').click()}};
 const ms=navigator.mediaSession;if(ms){ms.setActionHandler('play',()=>want||playFrom(cur));ms.setActionHandler('pause',()=>{turn++;stop()});ms.setActionHandler('previoustrack',()=>$('#again').click())}
 a.addEventListener('play',()=>{if(ms&&book)ms.metadata=new MediaMetadata({title:book.title,artist:'קורא ספרים',artwork:[{src:'icon-512.png',sizes:'512x512',type:'image/png'}]})});
 CHAPTERS.init();ui();home();tick();

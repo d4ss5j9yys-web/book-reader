@@ -106,8 +106,8 @@
   $('#pointadd').onclick = point;
   // Writing by hand: on a note that exists, or a new point at the place being read. The drawing is a file; the note holds its version.
   // If the note was deleted on another device meanwhile, what was written is kept as a new one.
-  async function byHand(id) {
-    const b = book.id, m0 = id && marks().find(m => m.id === id), at = m0 ? 0 : here(), first = m0?.ink ? await INK.load(b, m0).catch(() => null) : [];
+  async function byHand(id, i) {
+    const b = book.id, m0 = id && marks().find(m => m.id === id), at = m0 ? 0 : i ?? here(), first = m0?.ink ? await INK.load(b, m0).catch(() => null) : [];
     if (book?.id !== b) return;
     if (!first) return say('כתב היד עוד לא הגיע מהמכשיר השני.', 4000);
     let mine = m0?.id;
@@ -147,18 +147,48 @@
     $('#undo').disabled = !done.length; $('#fingers').textContent = fingers() ? 'פועל' : 'כבוי'; $('#fingers').setAttribute('aria-pressed', fingers());
   }
   function mode(on) {
-    marking = on; body.classList.toggle('marking', on); $('#pens').hidden = !on; $('#marker').setAttribute('aria-pressed', on); choose(null);
+    marking = on; body.classList.toggle('marking', on); $('#pens').hidden = !on; $('#marker').setAttribute('aria-pressed', on); $('#fpen').setAttribute('aria-pressed', on); choose(null);
     if (!on && ink === 'x') ink = store('ink') || 'y';                           // an eraser is not left on where it cannot be seen
     showTools();
-    if (on) say(fingers() ? 'גרירה על מילים מסמנת אותן. נגיעה במשפט בוחרת אותו. לגלילה: גרור ליד המילים.' : 'העט מסמן. האצבע גוללת ומפעילה הקראה.', 4000); else if (/^(גרירה על מילים|העט מסמן)/.test($('#status').textContent)) say('');
+    if (on && !focused()) say(fingers() ? 'גרירה על מילים מסמנת אותן. נגיעה במשפט בוחרת אותו. לגלילה: גרור ליד המילים.' : 'העט מסמן. האצבע גוללת ומפעילה הקראה.', 4000); else if (/^(גרירה על מילים|העט מסמן)/.test($('#status').textContent)) say('');
   }
   $('#marker').onclick = () => { dismissed = marking; mode(!marking); };
   $('#pens').onclick = e => { const i = e.target.closest('[data-ink]')?.dataset.ink; if (i) { ink = i; if (i !== 'x') store('ink', i); choose(null); showTools(); } };
   $('#undo').onclick = undo;
+  // ---------- the fan: the tools around the tip of the Pencil ----------
+  // The press on the Pencil itself does not reach a web page, so resting the tip on the page opens it.
+  const FAN = [['y', 'צהוב'], ['g', 'ירוק'], ['b', 'כחול'], ['p', 'ורוד'], ['x', 'מחק', 'i-rub'], ['undo', 'בטל פעולה אחרונה', 'i-undo'], ['hand', 'כתב יד', 'i-pen'], ['play', 'הקרא מכאן', 'i-play']];
+  function fan(x, y, i, corner) {
+    const box = $('#fan'), l = FAN.filter(([k]) => k !== 'play' || i !== undefined), W = innerWidth, r = corner ? 236 : 132;
+    if (!corner) x = Math.max(r + 34, Math.min(W - r - 34, x));
+    const down = !corner && y - r < 40, from = corner ? 90 : 0, span = corner ? 80 : 180;
+    choose(null); hover();
+    box.replaceChildren(...l.map(([k, name, icon], n) => {
+      const b = el('button'), a = (from + span * n / (l.length - 1)) * Math.PI / 180;
+      b.dataset.k = k; b.setAttribute('aria-label', name); b.title = name; b.innerHTML = icon ? `<svg width="26" height="26"><use href="#${icon}"/></svg>` : '<i></i>';
+      b.style.left = x + r * Math.cos(a) + 'px'; b.style.top = y + (down ? 1 : -1) * r * Math.sin(a) + 'px'; b.style.setProperty('--x', -r * Math.cos(a) + 'px'); b.style.setProperty('--y', (down ? -1 : 1) * r * Math.sin(a) + 'px');
+      if (k === ink && marking) b.setAttribute('aria-pressed', true); b.disabled = k === 'undo' && !done.length;
+      b.onclick = () => {
+        close(); if (k === 'undo') return undo(); if (k === 'play') return playFrom(i);
+        if (!marking) { dismissed = false; mode(true); }
+        if (k === 'hand') { const m = i !== undefined && marks().filter(m => m.n && spot.get(m.id) <= i && i < spot.get(m.id) + m.n).at(-1); return byHand(m ? m.id : undefined, i); }
+        ink = k; if (k !== 'x') store('ink', k); showTools();
+      };
+      return b;
+    }));
+    box.hidden = false; if (corner) box.firstChild.focus({ preventScroll: true });
+  }
+  const close = () => { $('#fan').hidden = true; $('#fan').replaceChildren(); };
+  function aim(x, y) { let best = null, d = 36; for (const b of $('#fan').children) { const r = b.getBoundingClientRect(), q = Math.hypot(r.x + r.width / 2 - x, r.y + r.height / 2 - y); b.classList.remove('aim'); if (q < d && !b.disabled) { d = q; best = b; } } best?.classList.add('aim'); return best; }
+  addEventListener('pointerdown', e => { if ($('#fan').hidden || $('#fan').contains(e.target)) return; if (e.target.closest?.('#fpen')) return; close(); e.stopPropagation(); if (e.pointerType === 'pen') penAt = Date.now(); swallow = true; setTimeout(() => swallow = false, 700); }, true);
+  addEventListener('scroll', () => $('#fan').hidden || drag || close(), { passive: true });
+  addEventListener('resize', close);
+  $('#fpen').onclick = () => { if (marking) { dismissed = true; return mode(false); } if (!$('#fan').hidden) return close(); const r = $('#fpen').getBoundingClientRect(); fan(r.x + r.width / 2, r.y + r.height / 2, undefined, true); };
+  study.esc = () => { if (!$('#fan').hidden) close(); else if (INK.on) INK.close(); else if (pick) choose(null); else return false; return true; };
   $('#fingers').onclick = () => { store('fingermark', fingers() ? '0' : '1'); showTools(); };
   const sentence = i => { let from = i, to = i; const s = words[i].s; while (words[from - 1]?.s === s) from--; while (words[to + 1]?.s === s) to++; return { from, to }; };
   function wordAt(x, y) { for (const dy of [0, -12, 12]) for (const dx of [0, 8, -8, 24, -24]) { const i = document.elementFromPoint(x + dx, y + dy)?.i; if (i !== undefined) return i; } }
-  const mine = (pen, target) => tablet.matches && (pen || marking && !focused() && fingers() && target?.i !== undefined);
+  const mine = (pen, target) => tablet.matches && (pen || marking && fingers() && target?.i !== undefined);
   const palm = () => drag?.pen || Date.now() - penAt < 350;                      // a hand resting on the glass while the Pencil writes
   T.addEventListener('touchstart', e => {
     if (!e.cancelable || e.target.closest?.('button')) return;
@@ -170,31 +200,32 @@
     if (pen && tablet.matches) {
       penAt = Date.now(); hover();
       if (!pencil()) { store('pencil', 1); dismissed = false; showTools(); }
-      if (!marking && !dismissed && !focused()) mode(true);
+      if (!marking && !dismissed) mode(true);
     } else if (e.pointerType === 'touch' && tablet.matches && palm()) { e.stopPropagation(); swallow = true; setTimeout(() => swallow = false, 700); return; }
     if (!e.isPrimary || e.button || drag || !mine(pen, e.target)) return;
     const i = e.target.i ?? wordAt(e.clientX, e.clientY);
     e.stopPropagation(); clearTimeout(pickT);
     drag = { from: i, to: i, moved: false, pen, id: e.pointerId, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY }; requestAnimationFrame(pull);
+    if (pen) { const d = drag; d.hold = setTimeout(() => { if (drag === d && !d.moved) { d.fan = true; fan(d.x, d.y, i); } }, 450); }
   }, true);
   study.busy = () => !!drag;                                                     // the reading goes on, but the page does not move under the hand
   function reach() {
-    const i = wordAt(drag.x, drag.y);
-    if (i === undefined || i === drag.to && (drag.moved || Math.hypot(drag.x - drag.x0, drag.y - drag.y0) < 12)) return;
-    drag.moved = true; drag.from ??= i; drag.to = i; T.dataset.ink = ink;
+    const i = wordAt(drag.x, drag.y), far = Math.hypot(drag.x - drag.x0, drag.y - drag.y0);
+    if (i === undefined || !drag.moved && far < (i === drag.to ? 12 : 5) || drag.moved && i === drag.to) return;
+    clearTimeout(drag.hold); drag.moved = true; drag.from ??= i; drag.to = i; T.dataset.ink = ink;
     choose({ from: Math.min(drag.from, i), to: Math.max(drag.from, i) }); $('#pick').hidden = true;
   }
   function pull() { if (!drag) return; const f = $('#frame').getBoundingClientRect(), d = drag.y > f.bottom - 6 ? 7 : drag.y < f.top + 6 ? -7 : 0; if (d && drag.moved) { scrollBy(0, d); reach(); } requestAnimationFrame(pull); }
-  addEventListener('pointermove', e => { if (e.pointerType === 'pen') { if (e.buttons || drag) penAt = Date.now(); else if (tablet.matches) hover(e.target.i); } if (drag?.id === e.pointerId) { drag.x = e.clientX; drag.y = e.clientY; reach(); } });
+  addEventListener('pointermove', e => { if (e.pointerType === 'pen') { if (e.buttons || drag) penAt = Date.now(); else if (tablet.matches) hover(e.target.i); } if (drag?.id === e.pointerId) { drag.x = e.clientX; drag.y = e.clientY; if (drag.fan) aim(drag.x, drag.y); else reach(); } });
   let over = null;
   function hover(i) { const w = i === undefined ? null : words[i]; if (w === over) return; over?.classList.remove('hov'); (over = w)?.classList.add('hov'); }      // the newer Pencils show where they will touch
   document.documentElement.addEventListener('pointerleave', () => hover());
-  addEventListener('pointercancel', e => { if (drag?.id === e.pointerId) { drag = null; delete T.dataset.ink; choose(null); } });
+  addEventListener('pointercancel', e => { if (drag?.id === e.pointerId) { clearTimeout(drag.hold); drag = null; delete T.dataset.ink; choose(null); } });
   addEventListener('pointerup', e => {
     if (drag?.id !== e.pointerId) return;
-    const d = drag, i = d.from; drag = null; delete T.dataset.ink; swallow = true; setTimeout(() => swallow = false, 60); if (d.pen) penAt = Date.now();
+    const d = drag, i = d.from; drag = null; delete T.dataset.ink; swallow = true; setTimeout(() => swallow = false, 60); if (d.pen) penAt = Date.now(); clearTimeout(d.hold);
+    if (d.fan) return void aim(d.x, d.y)?.click();                               // lifted on a tool: chosen; lifted in place: the fan stays open
     if (d.moved) { const { from, to } = pick; choose(null); if (ink === 'x') return erase(from, to); const m = stroke(from, to); return focused() ? undefined : choose({ from: m.at, to: m.at + m.n - 1, id: m.id }, true); }
-    if (focused()) return;
     if (i === undefined) return choose(null);
     const m = marks().filter(m => m.n && spot.get(m.id) <= i && i < spot.get(m.id) + m.n).at(-1);
     if (ink === 'x') return m && erase(spot.get(m.id), spot.get(m.id) + m.n - 1, m.id);
@@ -288,9 +319,37 @@
   }
   const drawn = m => m.ink ? '[הערה בכתב יד, מצורפת בייצוא ל-Word]' : '', noteOf = m => [m.note.trim(), drawn(m)].filter(Boolean).join('\n');
   const asText = () => [book.title, ...groups().map(g => [...(g.t ? [g.t] : []), ...g.l.map(m => m.n ? `• "${bare(m.text)}" (עמ' ${m.page})` + (noteOf(m) ? '\n   ← ' + noteOf(m).replace(/\n/g, '\n   ') : '') : `• ${noteOf(m)} (עמ' ${m.page})`)].join('\n'))].join('\n\n');
-  const copy = async () => { try { await navigator.clipboard.writeText(asText()); say('ההערות הועתקו', 3000); } catch { say('ההעתקה לא הצליחה', 4000); } };
-  async function hand(data, other) { try { if (!navigator.share || !(navigator.canShare?.(data) ?? true)) return other(); await navigator.share(data); } catch (e) { if (e.name !== 'AbortError') { note('share: ' + e.message); other(); } } }
-  const saveAs = f => { const a = el('a'), u = URL.createObjectURL(f); a.href = u; a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(u), 60000); };
+  const safe = t => String(t).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`), lines = t => safe(t).replace(/\n/g, '<br>'), PAPER = { y: '#f7e8ac', g: '#c4e5c1', b: '#c1dbf0', p: '#f4d0da' };
+  const asHtml = () => `<div dir="rtl"><h1>${safe(book.title)}</h1>${groups().map(g => (g.t ? `<h2>${safe(g.t)}</h2>` : '') + g.l.map(m => m.n ? `<p><span style="background-color:${PAPER[m.color] || PAPER.y}">${safe(bare(m.text))}</span> (עמ' ${m.page})</p>${noteOf(m) ? `<ul><li>${lines(noteOf(m))}</li></ul>` : ''}` : `<ul><li>${lines(noteOf(m))} (עמ' ${m.page})</li></ul>`).join('')).join('')}</div>`;
+  async function copied() {                                                      // with colours and titles where the device can, else as plain text
+    const text = asText();
+    try { await navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([asHtml()], { type: 'text/html' }), 'text/plain': new Blob([text], { type: 'text/plain' }) })]); return true; } catch (e) { note('copy: ' + e.name); }
+    try { await navigator.clipboard.writeText(text); return true; } catch (e) { note('copy: ' + e.message); return false; }
+  }
+  const copy = async () => say(await copied() ? 'ההערות הועתקו' : 'ההעתקה לא הצליחה', 4000);
+  // A window of its own, so that there is an answer to the tap and another way even where the device's share window does not open.
+  let sent = null, sendUrl = '';
+  async function sendOut(kind) {
+    const word = kind === 'word', me = sent = {}, tell = t => { if (sent === me) $('#outstate').textContent = t; };
+    $('#outname').textContent = word ? 'ייצוא ל-Word' : 'ייצוא ל-Notes'; $('#outshare').disabled = true; $('#outsave').hidden = true; tell('מכין…'); $('#out').showModal();
+    try {
+      const f = word ? await asWord() : null, data = word ? { files: [f] } : { text: asText() };
+      if (sent !== me) return;
+      if (word) { URL.revokeObjectURL(sendUrl); $('#outsave').href = sendUrl = URL.createObjectURL(f); $('#outsave').download = f.name; $('#outsave').hidden = false; }
+      $('#outshare').disabled = false; tell(word ? 'הקובץ מוכן. שתף אותו ל-Word, או שמור אותו ופתח משם.' : 'שתף ובחר ב-Notes, או העתק והדבק בפתק.');
+      $('#outshare').onclick = async () => { tell(`אם חלון השיתוף לא נפתח, השתמש ב${word ? 'שמירה' : 'העתקה'} כאן למטה.`); if (await hand(data, e => tell(`המכשיר לא פתח את חלון השיתוף${e ? ` (${e.name})` : ''}. השתמש ב${word ? 'שמירה או בהעתקה' : 'העתקה'}.`)) && sent === me) $('#out').close(); };
+    } catch (e) { note('export: ' + e.message); tell('הייצוא נכשל: ' + e.message + '. אפשר לנסות להעתיק.'); }
+    $('#outcopy').onclick = async () => tell(await copied() ? `ההערות הועתקו. פתח ${word ? 'את Word' : 'פתק חדש ב-Notes'} והדבק.` : 'ההעתקה לא הצליחה.');
+  }
+  $('#outsave').onclick = () => { note('export: saved'); $('#outstate').textContent = 'הקובץ נשלח לשמירה. חפש אותו באפליקציה Files, בתיקיית ההורדות.'; };
+  $('#outclose').onclick = () => $('#out').close(); $('#out').onclose = () => { if (!$('#out').open) sent = null; };      // it may already be open again
+  // other(why) runs when the device did not open its share window. It may also refuse at once as if the reader had closed it: nobody closes it that fast.
+  async function hand(data, other) {
+    const t = Date.now();
+    try { if (!navigator.share || !(navigator.canShare?.(data) ?? true)) { note('share: not offered'); return other(); } await navigator.share(data); note('share: done'); return true; }
+    catch (e) { const ms = Date.now() - t; note(`share: ${e.name} after ${ms} ms, ${e.message}`); if (e.name !== 'AbortError' || ms < 500) other(e); }
+  }
+  const saveAs = f => { const a = el('a'), u = URL.createObjectURL(f); a.href = u; a.download = f.name; a.hidden = true; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000); };
   const fileName = t => (t || 'ספר').replace(/[\\/:*?"<>|\n]+/g, ' ').trim().slice(0, 60);
   async function asWord() {
     const id = book.id, pics = new Map; for (const m of marks()) if (m.ink) { const s = await INK.load(id, m).catch(() => null); if (s?.length) pics.set(m.id, { n: pics.size + 1, ...INK.png(s) }); }
@@ -316,8 +375,8 @@
     const type = TYPE + 'document';
     return new File([z.done(type)], fileName('הערות - ' + book.title) + '.docx', { type });
   }
-  $('#tonotes').onclick = () => hand({ text: asText() }, copy);
-  $('#toword').onclick = async () => { const f = await asWord().catch(fail); if (f) hand({ files: [f] }, () => saveAs(f)); };
+  $('#tonotes').onclick = () => sendOut('notes');
+  $('#toword').onclick = () => sendOut('word');
   $('#tocopy').onclick = copy;
 
   // ---------- a book to another device and back ----------
@@ -353,7 +412,7 @@
     if (!reading() || !tablet.matches || document.querySelector('dialog[open]')) return;
     if ((e.metaKey || e.ctrlKey) && e.code === 'KeyZ' && !e.shiftKey && !/INPUT|TEXTAREA/.test(e.target.tagName)) { e.preventDefault(); if (INK.on) INK.undo(); else undo(); return; }
     if ((e.metaKey || e.ctrlKey) && e.code === 'KeyF' && !focused()) { e.preventDefault(); pane(true, 'find'); $('#findin').focus(); $('#findin').select(); return; }
-    if (e.key === 'Escape') { if (/INPUT|TEXTAREA/.test(e.target.tagName)) e.target.blur(); else if (INK.on) INK.close(); else if (pick) choose(null); else if (marking) mode(false); return; }
+    if (e.key === 'Escape') { if (e.defaultPrevented) return; if (/INPUT|TEXTAREA/.test(e.target.tagName)) e.target.blur(); else if (study.esc()) {} else if (marking && !focused()) mode(false); return; }
     if (e.metaKey || e.ctrlKey || e.altKey || /INPUT|TEXTAREA/.test(e.target.tagName) || !words.length) return;
     if (e.code === 'ArrowRight') { e.preventDefault(); $('#again').click(); }
     if (e.code === 'ArrowLeft') { e.preventDefault(); const { to } = sentence(cur); if (words[to + 1]) playFrom(to + 1); }
@@ -371,6 +430,6 @@
     list();
     if (tab === 'src') source();
   };
-  study.leave = () => { INK.close(); clearTimeout(waitT); flush(); if (pick || marking) mode(false); done.length = 0; dismissed = false; hover(); $('#ret').hidden = $('#goon').hidden = true; own = null; seen = ''; shownBook = ''; painted = ''; listed = ''; $('#findin').value = ''; $('#hits').replaceChildren(); $('#findn').textContent = ''; $('#marks').replaceChildren(); $('#toc').replaceChildren(); $('#srcbox').replaceChildren(); if (!wide.matches) pane(false); };
+  study.leave = () => { close(); INK.close(); clearTimeout(waitT); flush(); if (pick || marking) mode(false); done.length = 0; dismissed = false; hover(); $('#ret').hidden = $('#goon').hidden = true; own = null; seen = ''; shownBook = ''; painted = ''; listed = ''; $('#findin').value = ''; $('#hits').replaceChildren(); $('#findn').textContent = ''; $('#marks').replaceChildren(); $('#toc').replaceChildren(); $('#srcbox').replaceChildren(); if (!wide.matches) pane(false); };
   const shown = show; show = v => { shown(v); if (v === 'reader' && book) requestAnimationFrame(() => { list(true); if (tab === 'toc' && paned()) contents(); source(); }); };
 })();
