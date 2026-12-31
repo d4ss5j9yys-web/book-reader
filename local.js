@@ -644,7 +644,7 @@ const LOCAL = (() => {
     await load();
     const [path, qs] = url.split('?'), q = new URLSearchParams(qs), s = path.split('/'), post = o.method === 'POST', skip = q.get('cite') !== '1';
     if (s[0] === 'books') {
-      if (!post) return Object.values(books).filter(b => b.pages.length).sort((a, b) => b.time - a.time).map(b => ({ id: b.id, title: b.title || 'ספר חדש', pages: b.pages.length, cover: b.cover || 0, part: b.part, words: lengthOf(b), open: b.pages.some(p => p.state === 'wait' || p.state === 'work') }));
+      if (!post) return Object.values(books).filter(b => b.pages.length).sort((a, b) => b.time - a.time).map(b => ({ id: b.id, title: b.title || 'ספר חדש', pages: b.pages.length, cover: b.cover || 0, part: b.part, words: lengthOf(b), open: b.pages.some(p => p.state === 'wait' || p.state === 'work'), wait: b.pages.filter(p => p.state === 'wait' || p.state === 'work').length, bad: b.pages.filter(p => p.state === 'error').length, held: resting() ? hold.why : '' }));
       const id = rid(), b = books[id] = { id, title: '', voice: q.get('voice') || 'f', pages: [], next: 0, tail: '', segments: [], text: TEXT };
       await save(b);
       return view(b);

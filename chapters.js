@@ -64,6 +64,8 @@ const CHAPTERS = (() => {
       $('#chapedit').hidden = !key.of; $('#chapedit').textContent = editing ? 'סיום' : 'עריכה'; $('#chapedit').classList.toggle('main', editing); $('#chaptools').hidden = !editing; $('#chapcoverword').textContent = cover ? 'החלף כריכה' : 'הוסף כריכה';
       $('#chappages').hidden = !!key.of; $('#chapgo').hidden = true;
       const part = g.files.some(begun) && !editing ? read(g) : 0, more = !part || g.files.some(f => f.open) ? '' : g.files.every(done) ? ', נקרא' : ', עוד ' + lasts(left(g));
+      const ready = prep(g.files), rings = [], tell = s => prepBox($('#chapprep'), s, 'אפשר כבר להתחיל לקרוא. השאר מתווסף לבד.');
+      tell(ready); if (editing) $('#chapprep').hidden = true; else if (ready.wait) rings.push({ ids: g.files.map(f => f.id), paint: tell }); watch(rings);
       $('#chapbar').hidden = !part; $('#chapbar').style.setProperty('--part', part);
       if (b) {
         const l = heads(b), i = +store('at-' + b.id) || 0, on = placed(b) ? l.findLastIndex(h => h.i <= i) : -1;
@@ -77,7 +79,8 @@ const CHAPTERS = (() => {
       if (!last && !editing && f.length) goOn('התחל להקשיב', nameOf(f[0], 0), () => openBook(f[0].id, 'reader', true));
       if (last && !editing) goOn('המשך: ' + nameOf(last, f.indexOf(last)), at(last), () => openBook(last.id, 'reader', true));
       $('#chaplist').replaceChildren(...f.map((b, n) => editing ? editRow(g, b, n) : (() => {
-        const r = row(done(b) ? '✓' : n + 1, nameOf(b, n), done(b) ? 'נקרא' : at(b), b === last, () => openBook(b.id, 'reader')), m = el('button', 'dots', '⋯');
+        const r = row(done(b) ? '✓' : n + 1, nameOf(b, n), done(b) ? 'נקרא' : at(b), b === last, () => openBook(b.id, 'reader')), m = el('button', 'dots', '⋯'), s = prep([b]);
+        if (s.wait) { const i = r.querySelector('i'), t = r.querySelector('small'), paint = s => { ring(i, s.part, s.held); t.textContent = s.wait ? s.text + ' עמודים' : at(b); }; i.setAttribute('aria-hidden', 'true'); paint(s); rings.push({ ids: [b.id], paint }); }
         m.setAttribute('aria-label', 'העמודים של ' + nameOf(b, n)); m.onclick = () => openBook(b.id, 'pages'); r.append(m); return r;
       })()));
     } catch (e) { fail(e); }
