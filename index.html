@@ -92,6 +92,8 @@ dialog h2{font:700 26px/1.2 var(--book);margin:0 0 14px}
 .cap{font-weight:500;font-size:15px;color:var(--soft);margin:22px 4px 8px}.card{background:var(--room);border-radius:20px;padding:0 16px}.view .card{background:var(--page)}.card>:nth-last-child(1 of :not([hidden])){border-bottom:0}
 .card .set{min-height:60px;padding:8px 0;flex-wrap:wrap}.card .set>span:first-child{flex:1 1 3.5em;min-width:0}.card .set>button:not([role=switch]),.card .group button{background:var(--page);min-height:44px}
 .item{display:flex;width:100%;min-height:56px;padding:8px 0;border:0;border-bottom:1px solid var(--line);border-radius:0;justify-content:flex-start;gap:14px;text-align:start;white-space:normal;position:relative}.item svg{color:var(--soft)}.item.main{padding:8px 12px;border-radius:12px;font-weight:500}.item.main svg{color:inherit}
+/* What can be done with the whole book, above its pages: a long book is never scrolled for it. */
+.acts{display:grid;grid-template-columns:repeat(5,1fr);gap:2px;padding:6px;margin:0 0 14px}.acts button{border:0;background:none;flex-direction:column;justify-content:flex-start;gap:6px;min-height:76px;min-width:0;padding:10px 2px 8px;border-radius:14px;font-size:13px;line-height:1.25;font-weight:400;white-space:normal;text-align:center}.acts svg{color:var(--soft);flex:none}.acts .main{background:var(--act)}.acts .main svg{color:inherit}
 .seg{display:flex;background:var(--line);border-radius:14px;padding:3px;gap:2px}.card .seg button{border:0;background:none;min-height:44px;min-width:58px;padding:0 13px;border-radius:11px;font-size:16px}.card .seg [aria-pressed=true]{background:var(--page);font-weight:500;box-shadow:0 1px 3px #0003}
 [role=switch]{flex:none;width:58px;height:44px;min-height:44px;padding:0;border:0;font-size:0;position:relative}[role=switch]::before{content:"";position:absolute;inset:6px 2px;border-radius:16px;background:var(--dim);opacity:.55}[role=switch]::after{content:"";position:absolute;top:9px;right:5px;width:26px;height:26px;border-radius:13px;background:#fff;box-shadow:0 1px 3px #0005;transition:right .18s}[role=switch][aria-checked=true]::before{background:var(--act);opacity:1}[role=switch][aria-checked=true]::after{right:27px}[data-dark] [role=switch][aria-checked=true]::after{background:var(--on)}
 #sheet{padding-top:0}.top{position:sticky;top:0;z-index:2;display:flex;justify-content:space-between;align-items:center;background:var(--page);padding:16px 0 10px;margin:0}.top h2{margin:0}.x{border:0;width:44px;min-height:44px;padding:0;border-radius:22px;background:var(--room);font-size:17px}
@@ -173,7 +175,7 @@ dialog{margin:auto;border-radius:26px}
  <form id="keyform"><div id="keybox" hidden style="margin-bottom:26px"><label for="keyin">מפתח Google (פעם אחת בלבד)</label>
   <div style="display:flex;gap:8px;margin-top:8px"><input id="keyin" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" dir="ltr" style="flex:1;min-width:0;min-height:48px"><button id="keysave" class="main">שמור</button></div>
   <p class="note">נשמר רק בטלפון הזה, ונשלח רק ל-Google.</p></div></form>
- <div id="shelf"><button id="new"><svg width="30" height="30"><use href="#i-plus"/></svg>ספר חדש<small>צילום, תמונות, PDF או Word</small></button></div>
+ <div id="shelf"><button id="new"><svg width="30" height="30"><use href="#i-plus"/></svg>ספר חדש<small>צילום, תמונות, PDF, Word או EPUB</small></button></div>
  <p style="margin:20px 0 0;text-align:center"><button id="shelfmore" style="border:0;color:var(--soft);font-size:15px">ניהול המדף</button></p>
  <button id="cont" class="wear" hidden><span class="mini" aria-hidden="true"></span><span><b></b><small></small></span><i><svg width="26" height="26"><use href="#i-play"/></svg></i></button>
  <div id="gatherbar" hidden><button id="gathergo" class="main"></button><button id="gatherno">ביטול</button></div>
@@ -191,17 +193,17 @@ dialog{margin:auto;border-radius:26px}
 <main id="pages" class="view" hidden>
  <div style="display:flex;justify-content:space-between;align-items:center"><button id="plib" class="back"><svg width="22" height="22"><use href="#i-back"/></svg><span>המדף</span></button><button class="talk" aria-label="הגנן: שאלה, תקלה או רעיון"><svg width="24" height="24"><use href="#i-sprout"/></svg></button></div>
  <div style="display:flex;gap:16px;align-items:center;margin:8px 0 14px"><span class="mini" id="pdrawn" aria-hidden="true"></span><img id="pcover" alt="הכריכה" hidden style="width:84px;max-height:126px;object-fit:contain;border-radius:3px 8px 8px 3px;flex:none"><div style="min-width:0"><h1 id="ptitle" style="margin:0"></h1><p style="margin:6px 0 0;display:flex;flex-wrap:wrap;gap:0 18px;color:var(--soft)"><label class="btn" style="position:relative;border:0;padding:0;min-height:44px;font-size:15px"><svg width="20" height="20"><use href="#i-img"/></svg><span id="coverword"></span><input type="file" accept="image/*" id="coverin"></label><button id="uncover" hidden style="padding:0 6px;border-color:transparent;min-height:44px;font-size:15px">הסר כריכה</button></p></div></div>
+ <div class="card acts" role="group" aria-label="פעולות על הספר"><button class="takeopen" aria-label="הכן להאזנה בלי אינטרנט"><svg width="24" height="24" aria-hidden="true"><use href="#i-ear"/></svg>האזנה בלי אינטרנט</button><button id="newchap" aria-label="הוסף פרק חדש לספר"><svg width="24" height="24" aria-hidden="true"><use href="#i-plus"/></svg>פרק חדש</button><button id="rename"><svg width="24" height="24" aria-hidden="true"><use href="#i-pen"/></svg>שנה שם</button><button id="moveopen" aria-label="העבר למכשיר אחר"><svg width="24" height="24" aria-hidden="true"><use href="#i-share"/></svg>למכשיר אחר</button><button id="del"><svg width="24" height="24" aria-hidden="true"><use href="#i-bin"/></svg><span>מחק ספר</span></button></div>
+ <form id="nameform" hidden style="display:flex;gap:8px;margin:0 0 14px"><input id="name" aria-label="שם הספר" style="flex:1;min-width:0"><button class="main">שמור</button></form>
  <div class="tiles">
   <label class="tile cam"><svg width="28" height="28"><use href="#i-cam"/></svg><span id="nextno"></span><input type="file" accept="image/*" capture="environment" data-add></label>
   <label class="tile pick"><svg width="28" height="28"><use href="#i-img"/></svg>תמונות<input type="file" accept="image/*" multiple data-add></label>
-  <label class="tile pick"><svg width="28" height="28"><use href="#i-file"/></svg>PDF או Word<input type="file" accept="application/pdf,.pdf,.docx,.doc,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" multiple data-add data-file></label>
+  <label class="tile pick"><svg width="28" height="28"><use href="#i-file"/></svg>PDF, Word, EPUB<input type="file" accept="application/pdf,.pdf,.epub,application/epub+zip,.docx,.doc,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" multiple data-add data-file></label>
  </div>
  <p class="note">אפשר להמשיך לצלם בלי לחכות. העמודים מתחברים לקריאה אחת לפי הסדר.</p>
  <p id="pstate" class="note" role="status" hidden></p>
  <div id="plist"></div>
  <input type="file" accept="image/*" capture="environment" id="reshoot" tabindex="-1" aria-hidden="true">
- <div class="card" style="margin-top:18px"><button class="item takeopen"><svg width="24" height="24"><use href="#i-ear"/></svg>הכן להאזנה בלי אינטרנט</button><button id="newchap" class="item"><svg width="24" height="24"><use href="#i-plus"/></svg>הוסף פרק חדש לספר</button><button id="rename" class="item"><svg width="24" height="24"><use href="#i-pen"/></svg>שנה שם</button><button id="moveopen" class="item"><svg width="24" height="24"><use href="#i-share"/></svg>העבר למכשיר אחר</button><button id="del" class="item"><svg width="24" height="24"><use href="#i-bin"/></svg><span>מחק ספר</span></button></div>
- <form id="nameform" hidden style="display:flex;gap:8px;margin-top:12px"><input id="name" aria-label="שם הספר" style="flex:1;min-width:0"><button class="main">שמור</button></form>
  <div class="dock"><div class="row"><button id="go" class="main" style="flex:1;min-height:60px;font-size:20px;border-radius:22px"></button></div></div>
 </main>
 
@@ -253,7 +255,7 @@ dialog{margin:auto;border-radius:26px}
  <div class="tiles">
   <label class="tile cam"><svg width="28" height="28"><use href="#i-cam"/></svg>צילום<input type="file" accept="image/*" capture="environment" data-new></label>
   <label class="tile pick"><svg width="28" height="28"><use href="#i-img"/></svg>תמונות<input type="file" accept="image/*" multiple data-new></label>
-  <label class="tile pick"><svg width="28" height="28"><use href="#i-file"/></svg>PDF או Word<input type="file" accept="application/pdf,.pdf,.docx,.doc,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" multiple data-new data-file></label>
+  <label class="tile pick"><svg width="28" height="28"><use href="#i-file"/></svg>PDF, Word, EPUB<input type="file" accept="application/pdf,.pdf,.epub,application/epub+zip,.docx,.doc,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" multiple data-new data-file></label>
  </div>
  <p style="margin:16px 0 0"><button id="addclose" class="wide">סגור</button></p>
 </dialog>
@@ -340,6 +342,7 @@ dialog{margin:auto;border-radius:26px}
 <script src="pdf.js"></script>
 <script src="zip.js"></script>
 <script src="word.js"></script>
+<script src="epub.js"></script>
 <script src="local.js"></script>
 <script src="chat.js"></script>
 <script src="chapters.js"></script>
@@ -422,13 +425,14 @@ async function replace(id,p,f){say('שולח…');try{const r=await post(`book/$
 $('#reshoot').onchange=e=>{const f=e.target.files[0];e.target.value='';if(f&&target)replace(...target,f)};
 $('#coverin').onclick=e=>{e.target.value=''};$('#coverin').onchange=async e=>{const f=e.target.files[0],id=book?.id;if(!f||!id)return;say('שומר את הכריכה…');try{const j=await shrink(f,1000);if(j===f)throw Error('התמונה לא נפתחה. נסה תמונה אחרת.');const r=await post(`book/${id}/cover`,j);if(book?.id===id)update(r);say('הכריכה נשמרה',4000)}catch(x){fail(x)}};
 const isWord=f=>/\.(?:do[ct][xm]?|gdoc)$/i.test(f.name)||/msword|wordprocessingml/.test(f.type);
-async function addWord(id,f){say(`פותח את ${f.name}…`);const r=await post(`book/${id}/word?name=${encodeURIComponent(f.name)}`,f);if(book&&book.id===id)update(r);say('הקובץ מוכן לקריאה',5000)}
+const isEpub=f=>/\.epub$/i.test(f.name)||f.type==='application/epub+zip';
+async function addWord(id,f){say(`פותח את ${f.name}…`);let {art,...r}=await post(`book/${id}/${isEpub(f)?'epub':'word'}?name=${encodeURIComponent(f.name)}`,f);if(art)try{const j=await shrink(art,1000);if(j!==art)r=await post(`book/${id}/cover`,j)}catch(e){note('cover in the file: '+e.message)}if(book&&book.id===id)update(r);say('הקובץ מוכן לקריאה',5000)}
 const isPdf=f=>f.type==='application/pdf'||/\.pdf$/i.test(f.name);
 async function addPdf(id,f){say(`פותח את ${f.name}…`);const r=await api(`book/${id}/pdf?name=${encodeURIComponent(f.name)}`,{method:'POST',body:f,progress:(k,n)=>n>10&&say(`קורא את הקובץ: ${k} מתוך ${n} עמודים`)}),left=r.pages.filter(p=>p.state==='wait'||p.state==='work').length;if(book&&book.id===id)update(r);say(left?`${left===1?'עמוד סרוק אחד':left+' עמודים סרוקים'}. מזהה את הטקסט, והעמודים מתווספים לפי הסדר…`:'הקובץ מוכן לקריאה',5000)}
 function shrink(f,max=4000){return new Promise(ok=>{const i=new Image,u=URL.createObjectURL(f);i.onload=()=>{const k=Math.min(1,max/Math.max(i.width,i.height)),c=document.createElement('canvas');c.width=i.width*k;c.height=i.height*k;const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(i,0,0,c.width,c.height);URL.revokeObjectURL(u);c.toBlob(b=>ok(b||f),'image/jpeg',.88)};i.onerror=()=>{URL.revokeObjectURL(u);ok(f)};i.src=u})}
 async function add(files,fresh){picking=false;const into=$('#into').value;if($('#add').open)$('#add').close();files=[...files];note(`files ${files.length}: `+files.slice(0,8).map(f=>(f.type||'?')+' '+Math.round(f.size/1024)+'K').join(', '));if(!files.length)return say('לא התקבל אף קובץ.',9000);say(files.length>1?`התקבלו ${files.length} קבצים…`:'התקבל…');if(files.length>1){const by=(x,y)=>x.name.localeCompare(y.name,undefined,{numeric:true}),stem=f=>f.name.replace(/\d+(?=\D*$)/,'').replace(/\.\w+$/,''),numbered=files.every(f=>/\d/.test(f.name)&&stem(f)===stem(files[0]));   // IMG_1201, IMG_1202: a converted photo's date is not when it was taken
   files.sort(numbered?by:(x,y)=>x.lastModified-y.lastModified||by(x,y))}
- sending++;try{if(fresh){const b=await post('books?voice='+voice);await CHAPTERS.join(b.id,into);enter(await api('book/'+b.id))}if($('#reader').hidden||fresh)show('pages');const id=book.id,whole=files.filter(f=>isPdf(f)||isWord(f));let bad;files=files.filter(f=>!whole.includes(f));
+ sending++;try{if(fresh){const b=await post('books?voice='+voice);await CHAPTERS.join(b.id,into);enter(await api('book/'+b.id))}if($('#reader').hidden||fresh)show('pages');const id=book.id,whole=files.filter(f=>isPdf(f)||isWord(f)||isEpub(f));let bad;files=files.filter(f=>!whole.includes(f));
   for(const f of whole)try{await(isPdf(f)?addPdf:addWord)(id,f)}catch(e){bad=e}
   if(files.length){const {slots,book:b}=await post(`book/${id}/slots?n=${files.length}`);files.forEach((f,i)=>{if(f.type.startsWith('image/'))thumbs[slots[i]]=URL.createObjectURL(f)});if(book&&book.id===id)update(b);let k=0,sent=0;
   const one=async()=>{while(k<files.length){const i=k++,body=await shrink(files[i]);for(let t=0;;t++){try{const r=await post(`book/${id}/page/${slots[i]}`,body);if(book&&book.id===id)update(r);say(++sent<files.length?`נשמרו ${sent} מתוך ${files.length}…`:'הכול נשמר. מזהה את הטקסט…',sent<files.length?0:4000);break}catch(e){if(t>1){bad=e;const r=await post(`book/${id}/page/${slots[i]}/lost`).catch(()=>null);if(r&&book&&book.id===id)update(r);break}await new Promise(r=>setTimeout(r,1500))}}}};
@@ -563,7 +567,7 @@ $('#ask').oninput=()=>{const e=$('#ask');e.style.height='auto';e.style.height=e.
 const vv=globalThis.visualViewport;if(vv)vv.onresize=vv.onscroll=()=>document.documentElement.style.setProperty('--kb',Math.max(0,Math.round(innerHeight-vv.height-vv.offsetTop))+'px');
 // Two taps to delete: the first one asks.
 function sureTap(e,ask,run){const w=e.querySelector('span')||e,was=w.textContent;let t=0;e.onclick=async v=>{v&&v.stopPropagation();if(Date.now()-t>4000){t=Date.now();w.textContent=typeof ask==='function'?ask():ask;e.classList.add('main');setTimeout(()=>{w.textContent=was;e.classList.remove('main')},4000);return}try{await run()}catch(x){fail(x)}}}
-sureTap($('#del'),()=>study.shared?.()?'לחץ שוב: יימחק מכל המכשירים':'לחץ שוב למחיקה',async()=>{const w=CHAPTERS.where();await post(`book/${book.id}/remove`);await(w?.of?CHAPTERS.view(w):home());say('הספר נמחק',4000)});
+sureTap($('#del'),()=>{say(study.shared?.()?'לחיצה נוספת תמחק את הספר מכל המכשירים.':'לחיצה נוספת תמחק את הספר.',4000);return 'לחץ שוב'},async()=>{const w=CHAPTERS.where();await post(`book/${book.id}/remove`);await(w?.of?CHAPTERS.view(w):home());say('הספר נמחק',4000)});
 sureTap($('#uncover'),'לחץ שוב להסרה',async()=>{const r=await post(`book/${book.id}/cover`);if(book?.id===r.id)update(r);say('הכריכה הוסרה',4000)});
 sureTap($('#fixdel'),'לחץ שוב למחיקה',async()=>{const r=await post(`book/${book.id}/page/${fixing}/remove`);$('#fix').close();update(r);if(!r.pages.length)CHAPTERS.back();say('העמוד נמחק',3000)});
 function shelfWord(){$('#shelfmore').textContent=managing?'סיום המחיקה':'ניהול המדף';$('#shelfmore').className=managing?'main':'';$('#shelfmore').style.color=managing?'var(--on)':'var(--soft)'}

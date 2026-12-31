@@ -305,7 +305,7 @@
     $('#srcprev').disabled = n <= 1; $('#srcnext').disabled = n >= book.pages.length; $('#srcnow').disabled = !own;
     if (k === seen) return;
     seen = k; $('#srcno').textContent = `עמוד ${n} מתוך ${book.pages.length}`;
-    if (!p?.photo) { box.replaceChildren(el('p', 'note', 'לעמוד הזה אין צילום. בקבצי Word נשמר רק הטקסט.')); return; }
+    if (!p?.photo) { box.replaceChildren(el('p', 'note', 'לעמוד הזה אין צילום. בקבצי Word ו-EPUB נשמר רק הטקסט.')); return; }
     try {
       const u = await LOCAL.photo(p.id);
       if (seen !== k) return URL.revokeObjectURL(u);

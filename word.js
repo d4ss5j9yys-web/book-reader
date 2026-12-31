@@ -155,7 +155,11 @@ const WORD = (() => {
     try {
       if (kind === 0x504b0304) r = await docx(file); else if (kind === 0xd0cf11e0) r = doc(await file.arrayBuffer()); else throw Error(/\.gdoc$/i.test(file.name || '') ? 'זה רק קיצור למסמך Google Docs. ב-Google Docs בחר "שיתוף וייצוא", שמור כ-Word והוסף את הקובץ ששמרת.' : BAD);
     } catch (e) { throw /[א-ת]/.test(e.message) ? e : Error(BAD, { cause: e }); }
-    const list = unsourced(r.list.map(x => x.turn ? x : { head: x.head, t: PDF.plain(x.t).replace(/ *\n */g, '\n').replace(/ {2,}/g, ' ').trim() }).filter(x => x.turn || x.t)), out = [[]], most = r.rendered ? 900 : 350;
+    return paged(r.list, r.rendered ? 900 : 350, r.rendered);
+  }
+  // Paragraphs, titles and page turns, as the text of each page. Also for EPUB files.
+  function paged(from, most, rendered) {
+    const list = unsourced(from.map(x => x.turn ? x : { head: x.head, t: PDF.plain(x.t).replace(/ *\n */g, '\n').replace(/ {2,}/g, ' ').trim() }).filter(x => x.turn || x.t)), out = [[]];
     let n = 0;
     for (const x of list) {
       if (x.turn) { out.push([]); n = 0; continue; }
@@ -166,7 +170,7 @@ const WORD = (() => {
     const text = out.map(l => l.map(x => x.head && count(x.t) <= 25 ? '# ' + x.t.replace(/\n/g, ' ') : x.t).join('\n\n'));
     while (text.length && !text.at(-1)) text.pop();
     if (!text.length) throw Error(EMPTY);
-    return r.rendered ? text : text.filter(Boolean);
+    return rendered ? text : text.filter(Boolean);
   }
-  return { pages };
+  return { pages, paged, table };
 })();

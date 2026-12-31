@@ -570,7 +570,7 @@ const LOCAL = (() => {
   }
 
   // ---------- the addresses the screen uses ----------
-  const books = {}, named = f => (f || '').replace(/\.(?:pdf|do[ct][xm]?)$/i, '').replace(/_+/g, ' ').trim().slice(0, 80);
+  const books = {}, named = f => (f || '').replace(/\.(?:pdf|epub|do[ct][xm]?)$/i, '').replace(/_+/g, ' ').trim().slice(0, 80);
   let loaded;
   const load = () => loaded ||= (async () => {
     for (const k of await keysOf('books')) goOn(books[k] = await read('books', k));
@@ -683,15 +683,15 @@ const LOCAL = (() => {
         if (first && b.segments.length) narrated(b, 0, b.voice || 'f', true).catch(() => {});
         return view(b);
       }
-      case 'word': {
-        const first = !b.segments.length, l = (await WORD.pages(o.body)).map(t => ({ id: rid(), state: 'ok', text: clean(t), source: 'word', whole: true }));
+      case 'epub': case 'word': {
+        const first = !b.segments.length, r = s[2] === 'epub' ? await EPUB.read(o.body) : { pages: await WORD.pages(o.body) }, l = r.pages.map(t => ({ id: rid(), state: 'ok', text: clean(t), source: s[2], whole: true }));
         if (!books[b.id]) throw Error('הספר נמחק');
         b.pages.push(...l);
-        b.title ||= named(q.get('name'));
+        b.title ||= r.title?.slice(0, 80) || named(q.get('name'));
         try { await settle(b); } catch (e) { b.pages = b.pages.filter(p => !l.includes(p)); await rebuild(b).catch(() => {}); throw e; }
-        note(`word: ${l.length} pages`);
+        note(`${s[2]}: ${l.length} pages`);
         if (first && b.segments.length) narrated(b, 0, b.voice || 'f', true).catch(() => {});
-        return view(b);
+        return { ...view(b), art: b.cover ? null : r.cover };                      // the cover inside the file, for the page to make smaller and send back
       }
       case 'cover':                                                               // a picture for the shelf; with no picture, back to the drawn cover
         if (o.body) { await write('files', b.id + '_cover', await o.body.arrayBuffer()); b.cover = Date.now(); } else { b.cover = 0; await drop('files', b.id + '_cover'); }
