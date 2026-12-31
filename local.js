@@ -102,7 +102,9 @@ const LOCAL = (() => {
     if (cur.length && n < 50 && out.length > (opening ? 1 : 0)) out.at(-1).push(...cur); else if (cur.length) out.push(cur);
     return out;
   }
-  const save = b => { b.time = Date.now(); return write('books', b.id, b); };
+  const cloud = {};                                                              // sync.js fills it, when the devices share a storage
+  const got = async k => await read('files', k) ?? await cloud.file?.(k);        // a file, from the storage if it has not reached this device yet
+  const save = async b => { b.time = Date.now(); await write('books', b.id, b); cloud.touch?.(b.id); };
   function settle(b, flush) {
     while (b.next < b.pages.length) {
       const i = b.next, p = b.pages[i];
@@ -258,10 +260,10 @@ const LOCAL = (() => {
   }
   const dropPdf = async id => { for (const k of await keysOf('files')) if (k === id || String(k).startsWith(id + '.')) await drop('files', k); };
   async function pdfFile(id) {
-    const f = await read('files', id), near = new Map;
+    const f = await got(id), near = new Map;
     if (!f) throw Error('הקובץ לא נמצא בטלפון');
     if (f instanceof ArrayBuffer) return { size: f.byteLength, read: async (a, b) => new Uint8Array(f.slice(a, b)) };      // kept whole by an earlier version
-    const piece = i => { if (!near.has(i)) { near.set(i, read('files', `${id}.${i}`)); if (near.size > 4) near.delete(near.keys().next().value); } return near.get(i); };
+    const piece = i => { if (!near.has(i)) { near.set(i, got(`${id}.${i}`)); if (near.size > 4) near.delete(near.keys().next().value); } return near.get(i); };
     return { size: f.size, read: async (a, b) => {
       const out = new Uint8Array(b - a);
       for (let i = Math.floor(a / PIECE); i * PIECE < b; i++) { const p = new Uint8Array(await piece(i)), s = i * PIECE; out.set(p.subarray(Math.max(0, a - s), Math.min(p.length, b - s)), Math.max(0, s - a)); }
@@ -287,7 +289,7 @@ const LOCAL = (() => {
       if (!again) p.state = 'work';
       let r, error = null, offline = false;
       try {
-        const image = p.pdf ? await pdfPage(p) : { blob: new Blob([await read('files', p.id)], { type: 'image/jpeg' }) };
+        const image = p.pdf ? await pdfPage(p) : { blob: new Blob([await got(p.id)], { type: 'image/jpeg' }) };
         r = image.blank ? { text: '', source: 'pdf' } : await readPhoto(image.blob);
         if (!r.text && !p.pdf) error = 'לא נמצא טקסט קריא. כדאי לצלם שוב, ישר מלמעלה ובאור טוב';
       } catch (e) {
@@ -530,7 +532,7 @@ const LOCAL = (() => {
   async function narrated(b, n, voice, skip) {
     const { text, where, n: said } = speech(b.segments[n].paras, skip), stem = `${b.id}_${hash(text)}_${voice}`;
     let r = await read('voices', stem);
-    if (!r) { await (jobs[stem] ||= record(stem, text, voice).finally(() => delete jobs[stem])); r = await read('voices', stem); }
+    if (!r) { await (jobs[stem] ||= (async () => { if (await cloud.sound?.(b.id, stem)) return; await record(stem, text, voice); cloud.spoken?.(); })().finally(() => delete jobs[stem])); r = await read('voices', stem); }
     // Recorded by an earlier version: the sound stays, but its pauses and ends are cleaned, and its words are timed again.
     if (r.model && r.clean !== 3) {
       await (jobs[stem] ||= (async () => {
@@ -574,8 +576,10 @@ const LOCAL = (() => {
     for (const k of await keysOf('books')) goOn(books[k] = await read('books', k));
     navigator.storage?.persist?.();
   })();
-  function goOn(b) {
-    for (const p of b.pages) if (p.again || p.state === 'wait' || p.state === 'work') {            // closed in the middle: go on
+  // Pages that another device is already reading (far) are left to it for half an hour, so that the quota is not used twice.
+  function goOn(b, onlyFar) {
+    for (const p of b.pages) if (p.far ? Date.now() - p.far < 18e5 : onlyFar) continue; else if (p.again || p.state === 'wait' || p.state === 'work') {            // closed in the middle: go on
+      delete p.far;
       if (p.photo || p.pdf) queueRead(b, p); else Object.assign(p, { state: 'error', error: 'הצילום לא נשמר. צלם שוב.' });
     }
   }
@@ -621,6 +625,13 @@ const LOCAL = (() => {
     old.cover ||= n.cover; old.marks = [...marks.values()];
     await save(old);
     return { id: old.id, title: old.title, fresh: false };
+  }
+  async function forget(b) {
+    delete books[b.id];
+    await drop('books', b.id);
+    for (const p of b.pages) await drop('files', p.id);
+    delete all[b.id];
+    for (const st of ['files', 'voices']) for (const k of await keysOf(st)) if (String(k).startsWith(b.id + '_')) await drop(st, k);
   }
   async function api(url, o = {}) {
     await load();
@@ -684,11 +695,8 @@ const LOCAL = (() => {
         if (!post && all[b.id]?.state === 'error') { const x = all[b.id]; delete all[b.id]; return x; }
         return all[b.id] ? { ...all[b.id] } : prepared(b, q.get('voice'), skip);
       case 'remove':
-        delete books[b.id];
-        await drop('books', b.id);
-        for (const p of b.pages) await drop('files', p.id);
-        delete all[b.id];
-        for (const st of ['files', 'voices']) for (const k of await keysOf(st)) if (String(k).startsWith(b.id + '_')) await drop(st, k);
+        await cloud.removed?.(b.id);
+        await forget(b);
         return {};
     }
     const p = b.pages.find(p => p.id === s[3]);
@@ -711,6 +719,7 @@ const LOCAL = (() => {
         return view(b);
     }
     await write('files', p.id, await o.body.arrayBuffer());                    // a photo
+    if (p.photo || p.pdf) p.pv = Date.now();                                    // another picture of the same page
     p.photo = true;
     delete p.pdf; delete p.whole;
     if (p.state === 'ok') p.again = true; else Object.assign(p, { state: 'wait', error: null });
@@ -718,7 +727,7 @@ const LOCAL = (() => {
     if (!line.some(([, x]) => x === p)) queueRead(b, p);
     return view(b);
   }
-  async function link(id, type) { const f = await read('files', id); if (!f) throw Error('הקובץ לא נמצא בטלפון'); return URL.createObjectURL(new Blob([f], { type })); }
+  async function link(id, type) { const f = await got(id); if (!f) throw Error('הקובץ לא נמצא בטלפון'); return URL.createObjectURL(new Blob([f], { type })); }
   async function photo(id) {
     const p = Object.values(books).flatMap(b => b.pages).find(p => p.id === id);
     return p?.pdf ? URL.createObjectURL((await pdfPage(p, 1600)).blob) : link(id, 'image/jpeg');
@@ -731,7 +740,7 @@ const LOCAL = (() => {
     if (!r.ok) throw Error('Google לא מקבלת את המפתח הזה. ודא שהעתקת את כולו.');
   }
   return {
-    api, pack, unpack, rid, note, notes, key, check, talk, audio: id => link(id, 'audio/wav'), cover: id => link(id + '_cover', 'image/jpeg'), photo,
+    api, cloud, inside: { books, read, write, drop, keysOf, hash, speech, settle, rebuild, marked, goOn, forget, load, keep, PIECE }, pack, unpack, rid, note, notes, key, check, talk, audio: id => link(id, 'audio/wav'), cover: id => link(id + '_cover', 'image/jpeg'), photo,
     used: async () => (await navigator.storage?.estimate?.())?.usage || 0, test: { ends, samples, polish, pauses, hash, speech, split, clean, timing, pagesOf, settle, blocked, wav, write, books },
   };
 })();

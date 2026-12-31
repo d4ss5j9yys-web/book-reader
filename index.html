@@ -2,7 +2,7 @@
 <html lang="he" dir="rtl">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; font-src 'self'; img-src 'self' blob: data:; media-src blob: data:; connect-src 'self' https://generativelanguage.googleapis.com wss://generativelanguage.googleapis.com; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; font-src 'self'; img-src 'self' blob: data:; media-src blob: data:; connect-src 'self' https://generativelanguage.googleapis.com https://*.workers.dev wss://generativelanguage.googleapis.com; form-action 'none'">
 <meta name="referrer" content="no-referrer"><meta name="robots" content="noindex"><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-180.png"><link rel="icon" href="icon-180.png">
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="קורא ספרים">
 <meta name="theme-color" content="#dfe7d8" media="(prefers-color-scheme:light)"><meta name="theme-color" content="#151c12" media="(prefers-color-scheme:dark)">
@@ -86,6 +86,7 @@ dialog h2{font:700 26px/1.2 var(--book);margin:0 0 14px}
 [data-view=reader].tools #bar{display:flex;height:auto;padding:8px var(--side) max(8px,env(safe-area-inset-bottom))}[data-view=reader].tools #play{width:56px;height:56px}
 [data-view=reader] #status{top:auto;bottom:16px;inset-inline:var(--side);width:fit-content;padding:9px 18px;font-size:15px}[data-view=reader].tools #status{bottom:88px}
 }
+#goon{position:fixed;z-index:6;inset:auto 14px calc(var(--foot) + 14px);max-width:30em;margin:auto;display:flex;align-items:center;gap:6px;background:var(--deep);color:var(--deepon);border-radius:22px;padding:8px 18px 8px 8px;box-shadow:0 6px 24px #0004}#goon span{flex:1}#goon button{border:0;min-height:44px;min-width:44px;padding:0 12px}#goto{font-weight:600}.focus #goon{display:none}
 /* A tablet: the text, and beside it a pane for notes, contents, search and the page itself. */
 .tab{display:none!important}#pane,.keys{display:none}
 :root{--my:#f7e8ac;--mg:#c4e5c1;--mb:#c1dbf0;--mp:#f4d0da}@media(prefers-color-scheme:dark){:root{--my:#6b5c1e;--mg:#2f5f36;--mb:#2c5273;--mp:#6f3a4b}}
@@ -98,7 +99,7 @@ dialog{margin:auto;border-radius:26px}
 [data-view=reader]{--pane:0px;--gap:max(20px,calc((100vw - var(--pane) - var(--size)*29)/2))}
 [data-view=reader] #page{margin:0 var(--gap) 0 calc(var(--pane) + var(--gap))}[data-view=reader] #frame{inset:var(--top) var(--gap) var(--foot) calc(var(--pane) + var(--gap))}[data-view=reader] #text{padding-inline:48px}
 [data-view=reader] #rtop{left:var(--pane);max-width:none;margin:0;padding-inline:24px}[data-view=reader] #bar{left:var(--pane)}[data-view=reader] #status{left:calc(var(--pane) + 20px)}
-#marker[aria-pressed=true],#paneb[aria-pressed=true]{background:var(--act);color:var(--on)}.marking #text{cursor:text}
+[data-view=reader] #goon{left:calc(var(--pane) + 14px)}#marker[aria-pressed=true],#paneb[aria-pressed=true]{background:var(--act);color:var(--on)}.marking #text{cursor:text}
 .paned #pane{position:fixed;z-index:6;inset:0 auto 0 0;width:min(400px,88vw);display:flex;flex-direction:column;background:var(--page);border-right:1px solid var(--line);box-shadow:0 0 40px #0003;padding:calc(env(safe-area-inset-top) + 10px) 0 calc(max(env(safe-area-inset-bottom),12px) + var(--kb,0px))}
 .focus #pane{display:none}
 #tabs{display:flex;gap:4px;padding:0 14px 10px;border-bottom:1px solid var(--line)}#tabs button{flex:1;border:0;min-height:44px;padding:0 4px;font-size:16px;border-radius:12px;color:var(--soft)}#tabs button[aria-selected=true]{background:var(--strip);color:var(--ink);font-weight:500}#tabs #panex{flex:none;width:44px}
@@ -132,7 +133,7 @@ dialog{margin:auto;border-radius:26px}
   <div style="display:flex;gap:8px;margin-top:8px"><input id="keyin" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" dir="ltr" style="flex:1;min-width:0;min-height:48px"><button id="keysave" class="main">שמור</button></div>
   <p class="note">נשמר רק בטלפון הזה, ונשלח רק ל-Google.</p></div></form>
  <div id="shelf"><button id="new"><svg width="30" height="30"><use href="#i-plus"/></svg>ספר חדש<small>צילום, תמונות, PDF או Word</small></button></div>
- <p style="margin:26px 0 0;display:flex;flex-wrap:wrap;gap:0 24px;color:var(--soft)"><label class="btn" style="position:relative;border:0;padding:0;font-size:15px">הוספת ספר ממכשיר אחר<input type="file" accept=".zip,application/zip" id="movein"></label><button id="manage" hidden style="border:0;padding:0;font-size:15px">מחיקת ספרים</button></p>
+ <p style="margin:26px 0 0;display:flex;flex-wrap:wrap;gap:0 24px;color:var(--soft)"><label class="btn" style="position:relative;border:0;padding:0;font-size:15px">הוספת ספר ממכשיר אחר<input type="file" accept=".zip,application/zip" id="movein"></label><button class="cloudopen" style="border:0;padding:0;font-size:15px">סנכרון בין המכשירים</button><button id="manage" hidden style="border:0;padding:0;font-size:15px">מחיקת ספרים</button></p>
  <button id="cont" hidden><span><b></b><small></small></span><i><svg width="26" height="26"><use href="#i-play"/></svg></i></button>
 </main>
 
@@ -174,6 +175,7 @@ dialog{margin:auto;border-radius:26px}
  <section class="sec" data-s="src" hidden><div id="srcbox"></div><p id="srcno" class="note" role="status" style="margin:0;padding:8px 18px;text-align:center"></p><div class="foot"><div class="row"><button id="srcprev">הקודם</button><button id="srcnow">לעמוד הנקרא</button><button id="srcnext">הבא</button></div></div></section>
 </aside>
  <div id="pick" class="tab" role="toolbar" aria-label="סימון" hidden><button data-c="y" aria-label="צהוב"><i style="background:#f2cf5b"></i></button><button data-c="g" aria-label="ירוק"><i style="background:#8cc98a"></i></button><button data-c="b" aria-label="כחול"><i style="background:#86b8e6"></i></button><button data-c="p" aria-label="ורוד"><i style="background:#eba3b8"></i></button><button id="picknote">הערה</button><button id="pickplay">הקרא</button><button id="pickdel">מחק</button><button id="pickx" aria-label="בטל">✕</button></div>
+ <div id="goon" role="status" hidden><span></span><button id="goto">עבור</button><button id="goonx" aria-label="הישאר כאן">✕</button></div>
  <button id="ret" class="tab" hidden>חזרה למקום הקודם</button>
 </main>
 
@@ -202,6 +204,7 @@ dialog{margin:auto;border-radius:26px}
  <div class="set"><span>תזמון הסימון<small>אוזניות Bluetooth משמיעות באיחור. אם הסימון מקדים את הקול, לחץ "מאוחר יותר".</small></span></div>
  <div class="set"><button id="later">מאוחר יותר</button><span id="lag" style="direction:ltr"></span><button id="earlier">מוקדם יותר</button></div>
  <div class="set"><span>מפתח Google: <span id="keystate"></span></span><button id="keychange">החלף</button></div>
+ <div class="set"><span>סנכרון בין המכשירים</span><button class="cloudopen">פתח</button></div>
  <div class="set"><span>דוח תקלות<small>רשימת פעולות אחרונות, בלי טקסט מהספרים ובלי המפתח.</small></span><button id="report">העתק</button></div>
  <p class="note keys">במקלדת: רווח מפעיל ועוצר, חץ ימינה משפט אחורה, חץ שמאלה משפט קדימה, M מסמן את המשפט, N נקודה חדשה, ⌘F חיפוש.</p>
  <p style="margin:16px 0 0"><button id="close" class="main wide">סגור</button></p>
@@ -213,6 +216,24 @@ dialog{margin:auto;border-radius:26px}
  <p id="takesize" class="note"></p>
  <div id="takestate" role="status" style="margin-top:16px;font-weight:600"></div>
  <p style="margin:16px 0 0"><button id="takeclose" class="wide">סגור</button></p>
+</dialog>
+<dialog id="cloud" aria-label="סנכרון בין המכשירים">
+ <h2>סנכרון בין המכשירים</h2>
+ <div id="cloudoff">
+  <p class="note">הספרים, ההערות, ההקלטות ומקום הקריאה עוברים לבד בין המכשירים, דרך אחסון פרטי שלך ב-Cloudflare. הכול מוצפן לפני שהוא יוצא מהמכשיר.</p>
+  <p class="note"><b>במכשיר הראשון:</b> מקימים את האחסון פעם אחת ומדביקים כאן את הכתובת שלו.<br><b>במכשיר נוסף:</b> מדביקים את קוד החיבור שהמכשיר הראשון מציג במסך הזה.</p>
+  <p style="margin:16px 0"><a class="btn wide" style="text-decoration:none" target="_blank" rel="noopener" href="https://deploy.workers.cloudflare.com/?url=https://github.com/d4ss5j9yys-web/book-reader/tree/main/cloud">הקמת האחסון</a></p>
+  <form id="cloudform"><label for="cloudin">כתובת האחסון או קוד החיבור</label><div style="display:flex;gap:8px;margin-top:8px"><input id="cloudin" dir="ltr" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" style="flex:1;min-width:0;min-height:48px"><button id="cloudgo" class="main">חבר</button></div></form>
+  <p id="cloudmsg" class="note" role="status"></p>
+ </div>
+ <div id="cloudon" hidden>
+  <p id="cloudstate" role="status" style="font-weight:500"></p>
+  <p style="margin:16px 0 0"><button id="cloudcode" class="wide main">העתק את קוד החיבור</button></p>
+  <p class="note">הדבק אותו באפליקציה במכשיר השני. שמור אותו גם באפליקציית הסיסמאות: בלעדיו אי אפשר לפתוח את הגיבוי, ומי שמחזיק בו יכול לקרוא את הספרים.</p>
+  <div class="set"><span>הקלטות<small>הן רוב הנפח. בלעדיהן ההעברה מהירה יותר ברשת סלולרית.</small></span><button id="cloudsound"></button></div>
+  <div class="set"><button id="cloudnow">סנכרן עכשיו</button><button id="cloudleave">נתק את המכשיר</button></div>
+ </div>
+ <p style="margin:16px 0 0"><button id="cloudclose" class="wide">סגור</button></p>
 </dialog>
 <dialog id="move" aria-label="העברה למכשיר אחר">
  <h2>העברה למכשיר אחר</h2>
@@ -274,7 +295,7 @@ async function home(){study.leave?.();stop();turn++;book=null;show('home');try{c
  const last=!managing&&l.find(b=>b.id===store('last')&&store('pg-'+b.id));$('#cont').hidden=!last;if(last){$('#cont b').textContent='המשך: '+last.title;$('#cont small').textContent=at(last);$('#cont').onclick=()=>openBook(last.id,'reader',true)}
  $('#shelf').replaceChildren(...l.map(b=>{const r=document.createElement('div'),e=document.createElement('button'),t=document.createElement('b'),d=document.createElement('button'),k=cover(b.id);e.className='cover';e.style.cssText=`background:${k.bg};color:${k.f}`;e.innerHTML=k.svg;t.textContent=b.title;e.append(t);if(b.cover)coverOf(b).then(u=>{const i=[new Image,new Image];for(const x of i){x.alt='';x.src=u}i[1].alt=b.title;e.replaceChildren(...i)},()=>{});e.onclick=()=>openBook(b.id,'reader');d.className='under';r.append(e,d);
   if(!managing){d.textContent=at(b);const s=document.createElement('span');s.textContent='⋯';s.setAttribute('aria-hidden','true');s.style.fontSize='20px';d.append(s);d.setAttribute('aria-label',`${at(b)}. העמודים של ${b.title}`);d.onclick=()=>openBook(b.id,'pages');return r}
-  d.textContent='מחק';d.style.cssText='border:1px solid var(--line);justify-content:center;border-radius:12px;margin-top:6px';d.setAttribute('aria-label','מחק את '+b.title);sureTap(d,'בטוח?',async()=>{await post(`book/${b.id}/remove`);await home();say('הספר נמחק',4000)});return r}),$('#new'));$('#new').hidden=managing}catch(e){fail(e)}}
+  d.textContent='מחק';d.style.cssText='border:1px solid var(--line);justify-content:center;border-radius:12px;margin-top:6px';d.setAttribute('aria-label','מחק את '+b.title);sureTap(d,study.shared?.()?'מכל המכשירים?':'בטוח?',async()=>{await post(`book/${b.id}/remove`);await home();say('הספר נמחק',4000)});return r}),$('#new'));$('#new').hidden=managing}catch(e){fail(e)}}
 $('#new').onclick=$('#plus').onclick=()=>$('#add').showModal();/* no value may be returned here: false would cancel every tap inside */$('#addclose').onclick=()=>$('#add').close();$('#add').onclick=e=>{if(e.target===$('#add'))$('#add').close()};
 let fresh;function enter(b){study.leave?.();fresh=null;stop();turn++;book=b;store('last',b.id);$('#strip').hidden=true;$('#tune').hidden=true;$('#speed').setAttribute('aria-expanded',false);words=[];first=[];segs={};seg=-1;shown=0;hungry=false;a.removeAttribute('src');$('#text').replaceChildren();cur=+store('at-'+b.id)||0;update(b);cur=Math.min(cur,Math.max(0,words.length-1));if(b.stale){say('מעדכן את הטקסט מהקובץ…');fresh=post(`book/${b.id}/refresh`).then(r=>{if(book?.id===r.id){say('');update(r)}},e=>{note('refresh: '+e.message);if(book?.id===b.id){say('');prepare(words[cur]?.c??0)}})}else prepare(words[cur]?words[cur].c:0)}
 const busy=b=>b.pages.some(p=>p.state==='wait'||p.state==='work'||p.again);
@@ -335,7 +356,7 @@ function ruler(){const w=words[cur],s=$('#strip');if(!w||$('#reader').hidden)ret
 addEventListener('resize',ruler);document.fonts?.ready.then(ruler);
 function place(i,jump){const w=words[i];if(!w||(i===cur&&w.classList.contains('on')&&!jump))return;const o=words[cur],moved=!o||o.s!==w.s||jump||$('#strip').hidden;o&&o.classList.remove('on');
  if(!o||o.s!==w.s||jump||!w.classList.contains('near')){document.querySelectorAll('.near').forEach(e=>e.classList.remove('near'));for(let k=i;k>=0&&words[k].s===w.s;k--)words[k].classList.add('near');for(let k=i;k<words.length&&words[k].s===w.s;k++)words[k].classList.add('near')}
- cur=i;w.classList.add('on');store('at-'+book.id,i);store('pg-'+book.id,book.segments[w.c]?.page||1);if($('#reader').hidden)return;if(moved)ruler();
+ cur=i;w.classList.add('on');if(store('at-'+book.id)!==String(i)){store('placed-'+book.id,Date.now());study.moved?.()}store('at-'+book.id,i);store('pg-'+book.id,book.segments[w.c]?.page||1);if($('#reader').hidden)return;if(moved)ruler();
  const y=w.getBoundingClientRect().top;if(jump||y<innerHeight*.17||y>innerHeight*.52)scrollTo({top:scrollY+y-innerHeight*.3,behavior:jump?'auto':'smooth'})}
 function ui(){document.body.classList.toggle('playing',want);for(const b of ['#play','#eplay']){$(b+' use').setAttribute('href',want?'#i-pause':'#i-play');$(b).setAttribute('aria-label',want?'עצור':'הקרא')}$('#rate').textContent=$('#speed').textContent=rate.toFixed(1)+'×';$('#speed').setAttribute('aria-label','מהירות '+rate.toFixed(1));$('#step').setAttribute('aria-pressed',step);$('#voice').textContent=voice==='f'?'נשי':'גברי';$('#cite').textContent=cite?'מוקראים':'מדולגים';$('#lag').textContent=(lag>0?'+':'')+lag.toFixed(2)+' s';document.documentElement.style.setProperty('--size',size+'px')}
 function stop(){if($('#status').textContent.startsWith('מכין את'))say('');want=false;single=null;hungry=false;clearTimeout(gap);a.pause();ui()}
@@ -411,8 +432,8 @@ $('#ask').oninput=()=>{const e=$('#ask');e.style.height='auto';e.style.height=e.
 // The phone's keyboard covers the foot of the screen: lift the chat above it.
 const vv=globalThis.visualViewport;if(vv)vv.onresize=vv.onscroll=()=>document.documentElement.style.setProperty('--kb',Math.max(0,Math.round(innerHeight-vv.height-vv.offsetTop))+'px');
 // Two taps to delete: the first one asks.
-function sureTap(e,ask,run){const was=e.textContent;let t=0;e.onclick=async v=>{v&&v.stopPropagation();if(Date.now()-t>4000){t=Date.now();e.textContent=ask;e.classList.add('main');setTimeout(()=>{e.textContent=was;e.classList.remove('main')},4000);return}try{await run()}catch(x){fail(x)}}}
-sureTap($('#del'),'לחץ שוב למחיקה',async()=>{await post(`book/${book.id}/remove`);await home();say('הספר נמחק',4000)});
+function sureTap(e,ask,run){const was=e.textContent;let t=0;e.onclick=async v=>{v&&v.stopPropagation();if(Date.now()-t>4000){t=Date.now();e.textContent=typeof ask==='function'?ask():ask;e.classList.add('main');setTimeout(()=>{e.textContent=was;e.classList.remove('main')},4000);return}try{await run()}catch(x){fail(x)}}}
+sureTap($('#del'),()=>study.shared?.()?'לחץ שוב: יימחק מכל המכשירים':'לחץ שוב למחיקה',async()=>{await post(`book/${book.id}/remove`);await home();say('הספר נמחק',4000)});
 sureTap($('#uncover'),'לחץ שוב להסרה',async()=>{const r=await post(`book/${book.id}/cover`);if(book?.id===r.id)update(r);say('הכריכה הוסרה',4000)});
 sureTap($('#fixdel'),'לחץ שוב למחיקה',async()=>{const r=await post(`book/${book.id}/page/${fixing}/remove`);$('#fix').close();update(r);if(!r.pages.length)home();say('העמוד נמחק',3000)});
 $('#manage').onclick=()=>{managing=!managing;$('#manage').textContent=managing?'סיום':'מחיקת ספרים';home()};
@@ -426,4 +447,5 @@ a.addEventListener('play',()=>{if(ms&&book)ms.metadata=new MediaMetadata({title:
 ui();home();tick();
 </script>
 <script src="study.js"></script>
+<script src="sync.js"></script>
 </html>

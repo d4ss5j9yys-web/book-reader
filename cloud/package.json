@@ -1,0 +1,8 @@
+{
+  "name": "book-reader-sync",
+  "description": "Private, encrypted sync storage for the book reader app",
+  "private": true,
+  "type": "module",
+  "scripts": { "deploy": "wrangler deploy", "dev": "wrangler dev" },
+  "devDependencies": { "wrangler": "^4.0.0" }
+}

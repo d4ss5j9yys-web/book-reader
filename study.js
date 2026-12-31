@@ -80,7 +80,7 @@
     if (!book || !paned() || tab !== 'notes') return;
     const l = sorted(), now = JSON.stringify([book.id, l.map(m => [m.id, m.color, spot.get(m.id)])]), box = $('#marks');
     $('#outs').hidden = !l.length;
-    if (now === listed && !force) return;                                        // never redrawn under the typing hand
+    if (now === listed && !force || box.contains(document.activeElement) && document.activeElement.tagName === 'TEXTAREA') return;                                        // never redrawn under the typing hand
     listed = now;
     if (!l.length) { box.replaceChildren(el('p', 'note', 'עוד אין הערות. כתוב כאן נקודה, או הפעל את העט למעלה וגע במשפט כדי לסמן אותו. ב-Apple Pencil אפשר לסמן ישר, בגרירה על המילים.')); return; }
     box.replaceChildren(...l.map(m => {
@@ -95,6 +95,7 @@
     }));
     for (const t of box.querySelectorAll('textarea')) grow(t);
   }
+  $('#marks').addEventListener('focusout', () => setTimeout(list, 200));         // notes that came from another device meanwhile
   const write = id => { pane(true, 'notes'); const t = $(`#marks [data-id="${id}"] textarea`); t?.focus(); t?.scrollIntoView({ block: 'center' }); };
   function point() { const t = $('#point'), v = t.value.trim(); if (!v || !words.length) return; t.value = ''; const m = make(here(), 0, '', v); put(m); $(`#marks [data-id="${m.id}"]`)?.scrollIntoView({ block: 'nearest' }); }
   $('#pointadd').onclick = point;
@@ -279,6 +280,6 @@
     list();
     if (tab === 'src') source();
   };
-  study.leave = () => { flush(); if (pick || marking) mode(false); $('#ret').hidden = true; own = null; seen = ''; shownBook = ''; painted = ''; listed = ''; $('#findin').value = ''; $('#hits').replaceChildren(); $('#findn').textContent = ''; $('#marks').replaceChildren(); $('#toc').replaceChildren(); $('#srcbox').replaceChildren(); if (!wide.matches) pane(false); };
+  study.leave = () => { flush(); if (pick || marking) mode(false); $('#ret').hidden = $('#goon').hidden = true; own = null; seen = ''; shownBook = ''; painted = ''; listed = ''; $('#findin').value = ''; $('#hits').replaceChildren(); $('#findn').textContent = ''; $('#marks').replaceChildren(); $('#toc').replaceChildren(); $('#srcbox').replaceChildren(); if (!wide.matches) pane(false); };
   const shown = show; show = v => { shown(v); if (v === 'reader' && book) requestAnimationFrame(() => { list(true); if (tab === 'toc' && paned()) contents(); source(); }); };
 })();
