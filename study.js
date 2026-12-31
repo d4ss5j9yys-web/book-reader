@@ -161,10 +161,11 @@
   const mine = (pen, target) => tablet.matches && (pen || marking && !focused() && fingers() && target?.i !== undefined);
   const palm = () => drag?.pen || Date.now() - penAt < 350;                      // a hand resting on the glass while the Pencil writes
   T.addEventListener('touchstart', e => {
-    if (!e.cancelable) return;
+    if (!e.cancelable || e.target.closest?.('button')) return;
     for (const t of e.changedTouches) { const pen = t.touchType === 'stylus'; if (pen ? mine(true) : tablet.matches && drag?.pen || e.touches.length === 1 && mine(false, e.target)) return e.preventDefault(); }
   }, { passive: false });
   T.addEventListener('pointerdown', e => {
+    if (e.target.closest('button')) return;                                      // the way to the next chapter
     const pen = e.pointerType === 'pen';
     if (pen && tablet.matches) {
       penAt = Date.now(); hover();
@@ -343,7 +344,7 @@
     try {
       const r = await LOCAL.unpack(f, (k, n) => k % 5 || say(`מוסיף את הספר: ${k} מתוך ${n}`));
       if (r.fresh && r.place) { store('at-' + r.id, Math.floor(+r.place.at) || 0); if (+r.place.pg) store('pg-' + r.id, Math.floor(+r.place.pg)); }
-      if (!book) await home(); say(r.fresh ? `"${r.title}" נוסף למדף` : `"${r.title}" כבר כאן. הסימונים וההערות משני המכשירים חוברו.`, 6000);
+      if (!book) await CHAPTERS.refresh(); say(r.fresh ? `"${r.title}" נוסף למדף` : `"${r.title}" כבר כאן. הסימונים וההערות משני המכשירים חוברו.`, 6000);
     } catch (x) { fail(x); } finally { sending--; }
   };
 

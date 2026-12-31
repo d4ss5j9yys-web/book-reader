@@ -140,7 +140,7 @@ const LOCAL = (() => {
   })().finally(() => delete fresher[b.id]);
   const rebuild = b => { Object.assign(b, { segments: [], next: 0, tail: '', rev: (b.rev || 0) + 1 }); return settle(b); };
   const view = b => ({
-    id: b.id, title: b.title || 'ספר חדש', rev: b.rev || 0, cover: b.cover || 0, tail: b.tail, stale: stale(b),
+    id: b.id, title: b.title || 'ספר חדש', part: b.part, rev: b.rev || 0, cover: b.cover || 0, tail: b.tail, stale: stale(b),
     segments: b.segments.map(s => ({ ...s, paras: s.paras.map(shown), heads: s.paras.flatMap((p, i) => p.startsWith('# ') ? [i] : []) })),
     marks: (b.marks || []).filter(m => !m.gone),
     held: resting() ? hold.why : '',
@@ -588,6 +588,9 @@ const LOCAL = (() => {
   // A highlight, a note on it, or a point written beside the text. What was deleted leaves a trace, so that another device deletes it too.
   const str = (v, n) => String(v ?? '').slice(0, n), whole = v => Math.max(0, Math.floor(+v) || 0);
   const marked = m => ({ id: str(m.id, 24), at: whole(m.at), n: whole(m.n), page: whole(m.page), text: str(m.text, 5e4), color: /^[ygbp]$/.test(m.color) ? m.color : '', note: str(m.note, 5e4), time: whole(m.time), ...(whole(m.ink) && !m.gone ? { ink: whole(m.ink) } : {}), ...(m.gone ? { gone: true, text: '', note: '' } : {}) });
+  // The book a file belongs to, its name and the file's number in it. Without `of` the file stands alone; the time tells which device spoke last.
+  const parted = p => p && typeof p === 'object' && whole(p.t) ? { ...(/^\w{1,24}$/.test(p.of) ? { of: p.of, name: str(p.name, 80), n: whole(p.n) } : {}), t: whole(p.t) } : undefined;
+  const lengths = new WeakMap, lengthOf = b => { const k = `${b.rev || 0}/${b.segments.length}/${b.time}`, c = lengths.get(b); if (c?.k === k) return c.n; const n = b.segments.reduce((n, s) => n + s.paras.reduce((n, p) => n + shown(p).split(/\s+/).filter(Boolean).length, 0), 0); lengths.set(b, { k, n }); return n; };
   const inksOf = b => (b.marks || []).filter(m => m.ink && !m.gone).map(m => `${b.id}_ink_${m.id}_${m.ink}`);
 
   // ---------- a book as one file, for another device ----------
@@ -613,7 +616,7 @@ const LOCAL = (() => {
     const n = d.book, ok = v => typeof v === 'string' && /^\w{1,24}$/.test(v);
     if (d.app !== 'book-reader' || !ok(n?.id) || !Array.isArray(n.pages) || !Array.isArray(n.segments) || !Array.isArray(d.files) || !n.pages.every(p => ok(p?.id))) throw no();
     const old = books[n.id], own = new Set(n.pages.map(p => p.id)), have = new Set(await keysOf('files')), added = [];
-    n.marks = (Array.isArray(n.marks) ? n.marks : []).map(marked);
+    n.marks = (Array.isArray(n.marks) ? n.marks : []).map(marked); n.part = parted(n.part);
     try {
       for (const [i, f] of d.files.entries()) {
         const k = String(f.k);
@@ -622,9 +625,10 @@ const LOCAL = (() => {
       }
     } catch (e) { for (const k of added) for (const s of ['files', 'voices']) await drop(s, k).catch(() => {}); throw e; }
     if (!old) { goOn(books[n.id] = n); await save(n); return { id: n.id, title: n.title, fresh: true, place: d.place }; }
-    const marks = new Map((old.marks || []).map(m => [m.id, m])), had = new Set(old.pages.map(p => p.id));
+    const part = old.part, marks = new Map((old.marks || []).map(m => [m.id, m])), had = new Set(old.pages.map(p => p.id));
     for (const m of n.marks) if (!marks.has(m.id) || marks.get(m.id).time < m.time) marks.set(m.id, m);
     if (old.pages.every(p => own.has(p.id)) && n.pages.some(p => !had.has(p.id))) { Object.assign(old, n, { cover: old.cover || n.cover, rev: (old.rev || 0) + 1 }); goOn(old); }      // pages were added on the other device
+    if (n.part?.t > (part?.t || 0)) old.part = n.part; else old.part = part;
     old.cover ||= n.cover; old.marks = [...marks.values()];
     await save(old);
     return { id: old.id, title: old.title, fresh: false };
@@ -640,10 +644,20 @@ const LOCAL = (() => {
     await load();
     const [path, qs] = url.split('?'), q = new URLSearchParams(qs), s = path.split('/'), post = o.method === 'POST', skip = q.get('cite') !== '1';
     if (s[0] === 'books') {
-      if (!post) return Object.values(books).filter(b => b.pages.length).sort((a, b) => b.time - a.time).map(b => ({ id: b.id, title: b.title || 'ספר חדש', pages: b.pages.length, cover: b.cover || 0 }));
+      if (!post) return Object.values(books).filter(b => b.pages.length).sort((a, b) => b.time - a.time).map(b => ({ id: b.id, title: b.title || 'ספר חדש', pages: b.pages.length, cover: b.cover || 0, part: b.part, words: b.part?.of ? lengthOf(b) : 0 }));
       const id = rid(), b = books[id] = { id, title: '', voice: q.get('voice') || 'f', pages: [], next: 0, tail: '', segments: [], text: TEXT };
       await save(b);
       return view(b);
+    }
+    if (s[0] === 'group') {                                                      // the files of one book, in their order; whoever is not named leaves it
+      const { of, name, ids } = JSON.parse(o.body), t = Date.now(), jobs = [];
+      if (!/^\w{1,24}$/.test(of)) throw Error('הספר לא נמצא');
+      for (const b of Object.values(books)) {
+        const n = ids.indexOf(b.id), next = parted(n < 0 ? { t } : { of, name: String(name).trim(), n, t });
+        if (n < 0 ? b.part?.of !== of : b.part?.of === of && b.part.n === n && b.part.name === next.name) continue;
+        b.part = next; jobs.push(save(b));
+      }
+      await Promise.all(jobs); return {};
     }
     const b = books[s[1]];
     if (!b) throw Error('הספר לא נמצא');
@@ -743,7 +757,7 @@ const LOCAL = (() => {
     if (!r.ok) throw Error('Google לא מקבלת את המפתח הזה. ודא שהעתקת את כולו.');
   }
   return {
-    api, cloud, file: got, inside: { inksOf, books, read, write, drop, keysOf, hash, speech, settle, rebuild, marked, goOn, forget, load, keep, PIECE }, pack, unpack, rid, note, notes, key, check, talk, audio: id => link(id, 'audio/wav'), cover: id => link(id + '_cover', 'image/jpeg'), photo,
+    api, cloud, file: got, inside: { inksOf, parted, books, read, write, drop, keysOf, hash, speech, settle, rebuild, marked, goOn, forget, load, keep, PIECE }, pack, unpack, rid, note, notes, key, check, talk, audio: id => link(id, 'audio/wav'), cover: id => link(id + '_cover', 'image/jpeg'), photo,
     used: async () => (await navigator.storage?.estimate?.())?.usage || 0, test: { ends, samples, polish, pauses, hash, speech, split, clean, timing, pagesOf, settle, blocked, wav, write, books },
   };
 })();
