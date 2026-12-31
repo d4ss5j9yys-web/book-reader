@@ -1,7 +1,7 @@
 // Notes written by hand with the Pencil. A drawing is a list of strokes, 1000 units wide, kept as a file of the book beside the note it belongs to.
 const INK = (() => {
   const WIDE = 1000, TALL = 3000, INKS = { k: '#1d2b18', b: '#1f5fa8', r: '#b3261e' }, cache = new Map, pad = $('#inkpad'), roll = $('#inkroll'), paper = $('#inkpaper'), g = paper.getContext('2d');
-  const dark = matchMedia('(prefers-color-scheme:dark)'), tint = (c, out) => out || !dark.matches ? INKS[c] || INKS.k : { k: '#e7eddf', b: '#8fc0f2', r: '#f2a097' }[c] || '#e7eddf';
+  const tint = (c, out) => out || !LOOK.dark() ? INKS[c] || INKS.k : { k: '#e7eddf', b: '#8fc0f2', r: '#f2a097' }[c] || '#e7eddf';
   const keyOf = (book, m) => `${book}_ink_${m.id}_${m.ink}`;
   // p: x, y and thickness, one after the other. Smooth curves through the middles between the points.
   function draw(g, s, from = 0) {
@@ -84,7 +84,7 @@ const INK = (() => {
   const undo = () => { if (past.length) { strokes = past.pop(); dirty = true; all(); show(); } };
   $('#inktools').onclick = e => { const i = e.target.closest('[data-i]')?.dataset.i; if (i) { tool = i; show(); } };
   $('#inkundo').onclick = undo; $('#inkdone').onclick = close;
-  addEventListener('resize', () => { if (on) requestAnimationFrame(() => size(0)); }); dark.addEventListener('change', () => on && all());
+  addEventListener('resize', () => { if (on) requestAnimationFrame(() => size(0)); }); addEventListener('look', () => on && all());
   document.addEventListener('visibilitychange', () => document.hidden && save()); addEventListener('pagehide', save);
   return { open, close, undo, load, picture, png, keyOf, cache, get on() { return !!on; }, get strokes() { return strokes; } };
 })();

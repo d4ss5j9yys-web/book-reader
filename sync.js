@@ -294,7 +294,7 @@ const SYNC = (() => {
     $('#cloudstate').textContent = S.error && !state.text ? S.error : state.left ? `${state.text}: נותרו ${state.left} פריטים. השאר את האפליקציה פתוחה.` : state.text || (S.last ? `הכול מסונכרן. עודכן ${ago(S.last)}.` : 'מסנכרן…');
     $('#cloudsound').textContent = S.sound ? 'מסונכרנות' : 'לא מסונכרנות'; $('#cloudsound').setAttribute('aria-pressed', S.sound);
   }
-  for (const e of document.querySelectorAll('.cloudopen')) e.onclick = () => { $('#sheet').close(); $('#cloud').showModal(); draw(); };
+  for (const e of document.querySelectorAll('.cloudopen')) e.onclick = () => { $('#sheet').close(); $('#shelfmenu').close(); $('#cloud').showModal(); draw(); };
   $('#cloudclose').onclick = () => $('#cloud').close();
   $('#cloudform').onsubmit = async e => { e.preventDefault(); const b = $('#cloudgo'); b.disabled = true; $('#cloudmsg').textContent = 'מתחבר…'; try { await connect($('#cloudin').value); $('#cloudin').value = ''; $('#cloudmsg').textContent = ''; draw(); } catch (x) { note('sync connect: ' + x.message); $('#cloudmsg').textContent = x.message; } finally { b.disabled = false; } };
   $('#cloudcode').onclick = async () => { const t = `${S.url}/#${S.secret}`; try { await navigator.clipboard.writeText(t); $('#cloudcode').textContent = 'הקוד הועתק'; } catch { $('#cloudcode').textContent = 'לא הועתק'; } setTimeout(() => $('#cloudcode').textContent = 'העתק את קוד החיבור', 3000); };

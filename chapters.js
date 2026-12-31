@@ -56,7 +56,7 @@ const CHAPTERS = (() => {
       if (mine !== seq || $('#chapters').hidden) return;
       if (!g) return home();
       const cover = g.files.find(f => f.cover);
-      $('#chapcover').hidden = !cover; if (cover) coverOf(cover).then(u => mine === seq && ($('#chapcover').src = u), () => $('#chapcover').hidden = true);
+      wear(key.of || key.id, cover); $('#chapcover').hidden = !cover; if (cover) coverOf(cover).then(u => mine === seq && ($('#chapcover').src = u), () => $('#chapcover').hidden = true);
       $('#chaptitle').textContent = g.title; $('#chaptitle').hidden = editing; $('#chapname').hidden = !editing; $('#chapname').value = g.title;
       $('#chapedit').hidden = !key.of; $('#chapedit').textContent = editing ? 'סיום' : 'עריכה'; $('#chapedit').classList.toggle('main', editing); $('#chaptools').hidden = !editing; $('#chapcoverword').textContent = cover ? 'החלף כריכה' : 'הוסף כריכה';
       $('#chappages').hidden = !!key.of; $('#chapgo').hidden = true;

@@ -145,7 +145,7 @@
   }
   function showTools() {
     for (const b of $('#pens').querySelectorAll('[data-ink]')) b.setAttribute('aria-pressed', b.dataset.ink === ink);
-    $('#undo').disabled = !done.length; $('#fingers').textContent = fingers() ? 'פועל' : 'כבוי'; $('#fingers').setAttribute('aria-pressed', fingers());
+    $('#undo').disabled = !done.length; $('#fingers').setAttribute('aria-checked', fingers());
   }
   function mode(on) {
     marking = on; body.classList.toggle('marking', on); $('#pens').hidden = !on; $('#marker').setAttribute('aria-pressed', on); $('#fpen').setAttribute('aria-pressed', on); choose(null);
@@ -402,7 +402,7 @@
     } catch (e) { note('pack: ' + e.message); say(e.message || 'הקובץ לא הוכן'); } finally { if (me === moving) $('#movego').disabled = $('#movesound').disabled = false; }
   };
   $('#movein').onclick = e => { e.target.value = ''; picking = true; }; $('#movein').addEventListener('cancel', () => picking = false);
-  $('#movein').onchange = async e => {
+  $('#movein').onchange = async e => { $('#shelfmenu').close();
     const f = e.target.files[0]; picking = false; if (!f) return;
     sending++; say('מוסיף את הספר…');
     try {
