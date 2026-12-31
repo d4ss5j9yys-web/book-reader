@@ -1,0 +1,284 @@
+// Reading in depth, on a tablet: highlights, notes, points beside the text, contents, search and the original page.
+(() => {
+  const tablet = matchMedia('(min-width:700px) and (min-height:541px)'), wide = matchMedia('(min-width:1000px) and (min-height:541px) and (orientation:landscape)'), body = document.body, T = $('#text');
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
+  const bare = t => t.replace(/^(?:כותרת|Title): /, ''), quote = (i, n) => words.slice(i, i + n).map(w => w.textContent).join(' ');
+  const reading = () => book && !$('#reader').hidden, paned = () => body.classList.contains('paned');
+
+  // ---------- where the eyes are ----------
+  let eye = { i: 0, top: 0 };
+  function look() {
+    if (!reading() || !words.length) return;
+    const top = $('#rtop').getBoundingClientRect().bottom + 10;
+    let lo = 0, hi = words.length - 1;
+    while (lo < hi) { const m = (lo + hi) >> 1; words[m].getBoundingClientRect().top < top ? lo = m + 1 : hi = m; }
+    eye = { i: lo, top: words[lo].getBoundingClientRect().top };
+  }
+  // The word being read if it is on the screen, or else the first word on the screen.
+  function here() { const r = words[cur]?.getBoundingClientRect(); if (want || r && r.top > 60 && r.bottom < innerHeight - 90) return cur; look(); return eye.i; }
+  const pageAt = i => book.segments[words[i]?.c]?.page || 1;
+  let lookT;
+  addEventListener('scroll', () => { clearTimeout(lookT); lookT = setTimeout(() => { look(); source(); }, 250); }, { passive: true });
+  function settle() { const w = words[eye.i]; if (reading() && w) { scrollBy(0, w.getBoundingClientRect().top - eye.top); ruler(); } }      // the lines were laid out anew: the same words stay in sight
+  let width = innerWidth;
+  addEventListener('resize', () => { if (tablet.matches && innerWidth !== width) requestAnimationFrame(settle); width = innerWidth; });
+  let back = null, backT;
+  function jump(i) {
+    if (!words[i]) return;
+    back = here(); $('#ret').hidden = false; clearTimeout(backT); backT = setTimeout(() => $('#ret').hidden = true, 20000);
+    if (!wide.matches) pane(false);
+    if (want) playFrom(i); else place(i, true);
+  }
+  $('#ret').onclick = () => { $('#ret').hidden = true; if (want) playFrom(back); else place(back, true); };
+
+  // ---------- the pane ----------
+  let tab = store('panetab') || 'notes';
+  function pane(on, t) {
+    if (t) { tab = t; store('panetab', t); }
+    if (on !== paned()) { look(); body.classList.toggle('paned', on); if (wide.matches) { store('pane', on ? 1 : 0); settle(); } }
+    $('#paneb').setAttribute('aria-pressed', on);
+    for (const b of $('#tabs').querySelectorAll('[data-t]')) b.setAttribute('aria-selected', b.dataset.t === tab);
+    for (const s of $('#pane').querySelectorAll('[data-s]')) s.hidden = s.dataset.s !== tab;
+    if (on) { if (tab === 'toc') contents(); if (tab === 'src') source(); if (tab === 'notes') list(); }
+  }
+  $('#paneb').onclick = () => pane(!paned()); $('#panex').onclick = () => pane(false);
+  $('#tabs').onclick = e => { const t = e.target.dataset.t; if (t) pane(true, t); };
+  wide.onchange = () => pane(wide.matches && store('pane') !== '0');
+  pane(wide.matches && store('pane') !== '0');
+
+  // ---------- highlights and notes ----------
+  const drafts = new Map, timers = new Map, spot = new Map;                      // what is being typed; and where each note's words are now
+  const marks = () => (book?.marks || []).map(m => drafts.get(m.id) || m);
+  function find(m) {                                                             // the text may have changed since: look for the same words, nearest first
+    const l = m.text.split(' ').filter(Boolean), at = i => l.every((t, k) => words[i + k]?.textContent === t);
+    if (!l.length) return words[m.at] ? m.at : -1;
+    for (let d = 0; d <= words.length + m.at; d++) { if (words[m.at + d] && at(m.at + d)) return m.at + d; if (d && m.at >= d && at(m.at - d)) return m.at - d; }
+    return -1;
+  }
+  let painted = '';
+  function paint() {
+    if (!book) return;
+    const now = JSON.stringify([book.id, book.rev, words.length, marks().map(m => [m.id, m.at, m.n, m.color, !!m.note])]);
+    if (now === painted && (!words.length || !words[0].fresh)) return;
+    painted = now; if (words[0]) words[0].fresh = false;
+    for (const e of T.querySelectorAll('.m-y,.m-g,.m-b,.m-p,.noted')) e.classList.remove('m-y', 'm-g', 'm-b', 'm-p', 'noted');
+    spot.clear();
+    for (const m of marks()) { const i = find(m); spot.set(m.id, i); if (i >= 0) for (let k = i; k < i + m.n; k++) { const c = words[k]?.classList; if (!c) break; c.remove('m-y', 'm-g', 'm-b', 'm-p'); c.add('m-' + (m.color || 'y')); if (m.note.trim()) c.add('noted'); } }
+  }
+  const sorted = () => marks().sort((a, b) => (spot.get(a.id) < 0) - (spot.get(b.id) < 0) || spot.get(a.id) - spot.get(b.id) || a.time - b.time);
+  async function keep(id, m) {
+    clearTimeout(timers.get(m.id)); timers.delete(m.id);
+    try { const l = await post(`book/${id}/mark`, JSON.stringify(m)); if (!timers.has(m.id)) drafts.delete(m.id); if (book?.id === id) book.marks = l; } catch (e) { fail(e); }
+  }
+  function put(m) { const l = book.marks ||= [], i = l.findIndex(x => x.id === m.id); if (m.gone) l.splice(i, i < 0 ? 0 : 1); else if (i < 0) l.push(m); else l[i] = m; if (!m.gone) drafts.set(m.id, m); else drafts.delete(m.id); paint(); list(); keep(book.id, m); }
+  const flush = () => { if (book) for (const id of [...timers.keys()]) keep(book.id, drafts.get(id)); };
+  document.addEventListener('visibilitychange', () => document.hidden && flush()); addEventListener('pagehide', flush);
+  const make = (at, n, color, note = '') => ({ id: LOCAL.rid(), at, n, page: pageAt(at), text: n ? quote(at, n) : quote(at, 6), color, note, time: Date.now() });
+  const grow = t => { t.style.height = 'auto'; if (t.scrollHeight) t.style.height = t.scrollHeight + 2 + 'px'; };
+  let listed = '';
+  function list(force) {
+    if (!book || !paned() || tab !== 'notes') return;
+    const l = sorted(), now = JSON.stringify([book.id, l.map(m => [m.id, m.color, spot.get(m.id)])]), box = $('#marks');
+    $('#outs').hidden = !l.length;
+    if (now === listed && !force) return;                                        // never redrawn under the typing hand
+    listed = now;
+    if (!l.length) { box.replaceChildren(el('p', 'note', 'עוד אין הערות. כתוב כאן נקודה, או הפעל את העט למעלה וגע במשפט כדי לסמן אותו. ב-Apple Pencil אפשר לסמן ישר, בגרירה על המילים.')); return; }
+    box.replaceChildren(...l.map(m => {
+      const d = el('div', 'mk ' + (m.n ? m.color || 'y' : '')), t = el('textarea'), end = el('div', 'end'), go = el('button', '', `עמוד ${m.page}`), del = el('button', '', 'מחק'), i = spot.get(m.id), id = book.id;
+      d.dataset.id = m.id;
+      if (m.n) { const q = el('button', 'q', bare(m.text)); q.onclick = () => jump(spot.get(m.id)); q.disabled = i < 0; d.append(q); }
+      t.value = m.note; t.rows = 1; t.dir = 'auto'; t.placeholder = m.n ? 'הערה…' : 'נקודה'; t.setAttribute('aria-label', m.n ? 'הערה על הקטע' : 'נקודה');
+      t.oninput = () => { grow(t); const x = { ...(drafts.get(m.id) || marks().find(y => y.id === m.id) || m), note: t.value }; drafts.set(m.id, x); clearTimeout(timers.get(m.id)); timers.set(m.id, setTimeout(keep, 500, id, x)); paint(); };
+      go.onclick = () => jump(spot.get(m.id)); go.disabled = i < 0; if (i < 0) go.textContent += ' · הטקסט השתנה';
+      sureTap(del, 'למחוק?', async () => { clearTimeout(timers.get(m.id)); timers.delete(m.id); put({ ...m, gone: true }); });
+      end.append(go, del); d.append(t, end); return d;
+    }));
+    for (const t of box.querySelectorAll('textarea')) grow(t);
+  }
+  const write = id => { pane(true, 'notes'); const t = $(`#marks [data-id="${id}"] textarea`); t?.focus(); t?.scrollIntoView({ block: 'center' }); };
+  function point() { const t = $('#point'), v = t.value.trim(); if (!v || !words.length) return; t.value = ''; const m = make(here(), 0, '', v); put(m); $(`#marks [data-id="${m.id}"]`)?.scrollIntoView({ block: 'nearest' }); }
+  $('#pointadd').onclick = point;
+  $('#point').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); point(); } };
+
+  // ---------- marking ----------
+  let marking = false, pick = null, drag = null, swallow = false;
+  function choose(p) {
+    for (const w of T.querySelectorAll('.pick')) w.classList.remove('pick');
+    pick = p; $('#pick').hidden = !p; if (!p) return;
+    $('#ret').hidden = true; $('#pickdel').hidden = !p.id;
+    for (let k = p.from; k <= p.to; k++) words[k]?.classList.add('pick');
+  }
+  function mode(on) { marking = on; body.classList.toggle('marking', on); $('#marker').setAttribute('aria-pressed', on); choose(null); if (on) say('נגיעה במשפט מסמנת אותו. גרירה על מילים מסמנת קטע. לגלילה: גרור ליד המילים.', 5000); else if ($('#status').textContent.startsWith('נגיעה במשפט')) say(''); }
+  $('#marker').onclick = () => mode(!marking);
+  const sentence = i => { let from = i, to = i; const s = words[i].s; while (words[from - 1]?.s === s) from--; while (words[to + 1]?.s === s) to++; return { from, to }; };
+  function wordAt(x, y) { for (const dy of [0, -12, 12]) for (const dx of [0, 8, -8, 24, -24]) { const i = document.elementFromPoint(x + dx, y + dy)?.i; if (i !== undefined) return i; } }
+  const mine = (pen, target) => tablet.matches && !focused() && (pen || marking && target?.i !== undefined);
+  // The finger marks only in marking mode and only from a word, so beside the words it still scrolls. The Pencil always marks.
+  T.addEventListener('touchstart', e => { const t = e.touches[0]; if (e.touches.length === 1 && e.cancelable && mine(t.touchType === 'stylus', e.target)) e.preventDefault(); }, { passive: false });
+  T.addEventListener('pointerdown', e => {
+    const pen = e.pointerType === 'pen';
+    if (!e.isPrimary || e.button || !mine(pen, e.target)) return;
+    const i = e.target.i ?? wordAt(e.clientX, e.clientY);
+    if (i === undefined) return;
+    e.stopPropagation(); drag = { from: i, to: i, moved: false, pen, id: e.pointerId, x: e.clientX, y: e.clientY }; requestAnimationFrame(pull);
+  }, true);
+  function reach() { const i = wordAt(drag.x, drag.y); if (i === undefined || i === drag.to) return; if (!drag.moved) { drag.moved = true; stopFollow(); } drag.to = i; choose({ from: Math.min(drag.from, i), to: Math.max(drag.from, i) }); $('#pick').hidden = true; }
+  const stopFollow = () => { if (want) { turn++; stop(); } };                    // the page must not move under the hand
+  function pull() { if (!drag) return; const d = drag.y > innerHeight - 130 ? 7 : drag.y < 90 ? -7 : 0; if (d && drag.moved) { scrollBy(0, d); reach(); } requestAnimationFrame(pull); }
+  addEventListener('pointermove', e => { if (drag?.id === e.pointerId) { drag.x = e.clientX; drag.y = e.clientY; reach(); } });
+  addEventListener('pointercancel', e => { if (drag?.id === e.pointerId) { drag = null; choose(null); } });
+  addEventListener('pointerup', e => {
+    if (drag?.id !== e.pointerId) return;
+    const d = drag, i = d.from; drag = null; swallow = true; setTimeout(() => swallow = false, 60);
+    if (d.moved) return choose(pick);
+    if (!marking) return void playFrom(i);
+    const m = marks().filter(m => m.n && spot.get(m.id) <= i && i < spot.get(m.id) + m.n).at(-1);
+    if (m) choose({ from: spot.get(m.id), to: spot.get(m.id) + m.n - 1, id: m.id });
+    else if (pick && !pick.id) choose({ from: Math.min(pick.from, i), to: Math.max(pick.to, i) });      // a second tap stretches the selection up to there
+    else choose(sentence(i));
+  });
+  $('#reader').addEventListener('click', e => { if (swallow && T.contains(e.target)) { swallow = false; e.stopPropagation(); e.preventDefault(); } else if (marking && $('#page').contains(e.target) && e.target.i === undefined) choose(null); }, true);
+  function mark(color) {
+    const old = pick.id && marks().find(m => m.id === pick.id), m = old ? { ...old, color: color || old.color } : make(pick.from, pick.to - pick.from + 1, color || 'y');
+    choose(null); put(m); return m;
+  }
+  $('#pick').onclick = e => { const c = e.target.closest('[data-c]')?.dataset.c; if (c && pick) mark(c); };
+  $('#picknote').onclick = () => pick && write(mark().id);
+  $('#pickplay').onclick = () => { const i = pick?.from; choose(null); if (i !== undefined) playFrom(i); };
+  $('#pickx').onclick = () => choose(null);
+  $('#pickdel').onclick = () => { const m = marks().find(m => m.id === pick?.id); choose(null); if (m) { put({ ...m, gone: true }); say('הסימון נמחק', 3000); } };
+
+  // ---------- contents and search ----------
+  const heads = () => [...T.querySelectorAll('.head')].map(p => ({ i: p.firstElementChild?.i, t: bare(p.textContent.trim()) })).filter(h => h.i !== undefined);
+  function contents() {
+    let l = heads(), last = 0; const at = here();
+    const none = !l.length;
+    if (none) l = words.flatMap((w, i) => { const p = pageAt(i); if (p === last) return []; last = p; return [{ i, t: quote(i, 9) + '…' }]; });
+    const now = l.findLast(h => h.i <= at);
+    $('#toc').replaceChildren(...(none && l.length ? [el('p', 'note', 'לא נמצאו כותרות, אז אלה העמודים.')] : []), ...l.map(h => { const b = el('button', 'go', h.t); b.append(el('small', '', 'עמוד ' + pageAt(h.i) + (h === now ? ' · אתה כאן' : ''))); if (h === now) { b.style.fontWeight = 600; b.setAttribute('aria-current', 'true'); } b.onclick = () => jump(h.i); return b; }));
+    $('#toc [aria-current]')?.scrollIntoView({ block: 'center' });
+  }
+  const plain = t => t.normalize('NFKD').replace(/\p{M}/gu, '').replace(/[^\p{L}\p{N}\s]/gu, '').toLowerCase().trim();
+  let findT;
+  function search() {
+    for (const e of T.querySelectorAll('.found')) e.classList.remove('found');
+    const q = plain($('#findin').value).replace(/\s+/g, ' ');
+    if (q.length < 2 || !book) { $('#hits').replaceChildren(); $('#findn').textContent = ''; return; }
+    const starts = []; let text = '';
+    for (const w of words) { starts.push(text.length); text += plain(w.textContent) + ' '; }
+    const word = p => { let lo = 0, hi = starts.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; starts[m] <= p ? lo = m : hi = m - 1; } return lo; };
+    const l = []; let n = 0;
+    for (let p = text.indexOf(q); p >= 0; p = text.indexOf(q, p + q.length)) { n++; if (l.length < 200) l.push([word(p), word(p + q.length - 1)]); }
+    $('#findn').textContent = !n ? 'לא נמצא.' : (n === 1 ? 'מקום אחד' : n + ' מקומות') + (n > l.length ? `, מוצגים ${l.length} הראשונים` : '');
+    $('#hits').replaceChildren(...l.map(([a, z]) => { const b = el('button', 'go'), s = Math.max(0, a - 6); b.append(s ? '…' : '', quote(s, a - s) + ' ', el('mark', '', quote(a, z - a + 1)), ' ' + quote(z + 1, 8) + '…', el('small', '', 'עמוד ' + pageAt(a))); b.onclick = () => { for (const e of T.querySelectorAll('.found')) e.classList.remove('found'); for (let k = a; k <= z; k++) words[k]?.classList.add('found'); jump(a); }; return b; }));
+  }
+  $('#findin').oninput = () => { clearTimeout(findT); findT = setTimeout(search, 250); };
+
+  // ---------- the original page ----------
+  let own = null, seen = '', url = '';                                          // own: a page chosen by hand; otherwise the page being read
+  async function source() {
+    if (!reading() || !paned() || tab !== 'src' || !words.length) return;
+    const n = own || pageAt(here()), p = book.pages[n - 1], k = book.id + '/' + p?.id, box = $('#srcbox');
+    $('#srcprev').disabled = n <= 1; $('#srcnext').disabled = n >= book.pages.length; $('#srcnow').disabled = !own;
+    if (k === seen) return;
+    seen = k; $('#srcno').textContent = `עמוד ${n} מתוך ${book.pages.length}`;
+    if (!p?.photo) { box.replaceChildren(el('p', 'note', 'לעמוד הזה אין צילום. בקבצי Word נשמר רק הטקסט.')); return; }
+    try {
+      const u = await LOCAL.photo(p.id);
+      if (seen !== k) return URL.revokeObjectURL(u);
+      URL.revokeObjectURL(url); url = u; const i = new Image; i.alt = `העמוד המקורי, ${n}. נגיעה מגדילה`; i.src = u; box.classList.remove('big'); box.replaceChildren(i); box.scrollTop = 0;
+      i.onclick = e => { const r = i.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height, b = box.getBoundingClientRect(); box.classList.toggle('big'); const s = i.getBoundingClientRect(); box.scrollBy(s.left + x * s.width - b.left - b.width / 2, s.top + y * s.height - b.top - b.height / 2); };
+    } catch (e) { if (seen === k) { seen = ''; box.replaceChildren(el('p', 'note', e.message)); } }
+  }
+  const turnTo = d => { own = Math.min(book.pages.length, Math.max(1, (own || pageAt(here())) + d)); source(); };
+  $('#srcprev').onclick = () => turnTo(-1); $('#srcnext').onclick = () => turnTo(1); $('#srcnow').onclick = () => { own = null; source(); };
+
+  // ---------- notes for other apps ----------
+  function groups() {                                                            // under the titles of the book, in the order of the text
+    const h = heads(), out = [];
+    for (const m of sorted()) { const i = spot.get(m.id), t = i < 0 ? '' : h.findLast(x => x.i <= i)?.t || ''; if (!out.length || out.at(-1).t !== t) out.push({ t, l: [] }); out.at(-1).l.push(m); }
+    return out;
+  }
+  const asText = () => [book.title, ...groups().map(g => [...(g.t ? [g.t] : []), ...g.l.map(m => m.n ? `• "${bare(m.text)}" (עמ' ${m.page})` + (m.note.trim() ? '\n   ← ' + m.note.trim().replace(/\n/g, '\n   ') : '') : `• ${m.note.trim()} (עמ' ${m.page})`)].join('\n'))].join('\n\n');
+  const copy = async () => { try { await navigator.clipboard.writeText(asText()); say('ההערות הועתקו', 3000); } catch { say('ההעתקה לא הצליחה', 4000); } };
+  async function hand(data, other) { try { if (!navigator.share || !(navigator.canShare?.(data) ?? true)) return other(); await navigator.share(data); } catch (e) { if (e.name !== 'AbortError') { note('share: ' + e.message); other(); } } }
+  const saveAs = f => { const a = el('a'), u = URL.createObjectURL(f); a.href = u; a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(u), 60000); };
+  const fileName = t => (t || 'ספר').replace(/[\\/:*?"<>|\n]+/g, ' ').trim().slice(0, 60);
+  function asWord() {
+    const x = t => t.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]), he = t => (t.match(/[א-ת]/g) || []).length >= (t.match(/[A-Za-z]/g) || []).length;
+    const run = (t, rtl, pr = '') => `<w:r><w:rPr>${pr}${rtl ? '<w:rtl/>' : ''}</w:rPr>${t.split('\n').map(l => `<w:t xml:space="preserve">${x(l)}</w:t>`).join('<w:br/>')}</w:r>`;
+    const p = (style, t, pr = '', more = '') => { const r = he(t); return `<w:p><w:pPr><w:pStyle w:val="${style}"/>${r ? '<w:bidi/>' : ''}</w:pPr>${run(t, r, pr)}${more ? run(more, true, '<w:color w:val="6B7564"/><w:sz w:val="18"/><w:szCs w:val="18"/>') : ''}</w:p>`; };
+    const FILL = { y: 'F9E7AD', g: 'C5E4C4', b: 'C2DBF2', p: 'F5D1DB' }, doc = [p('Title', book.title)];
+    for (const g of groups()) {
+      if (g.t) doc.push(p('Heading1', g.t));
+      for (const m of g.l) { const page = ` (עמ' ${m.page})`; if (!m.n) { doc.push(p('ListBullet', m.note.trim(), '', page)); continue; } doc.push(p('Quote', bare(m.text), `<w:shd w:val="clear" w:color="auto" w:fill="${FILL[m.color] || FILL.y}"/>`, page)); if (m.note.trim()) doc.push(p('ListBullet', m.note.trim())); }
+    }
+    const NS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"', HEAD = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>', TYPE = 'application/vnd.openxmlformats-officedocument.wordprocessingml.', REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships', PKG = 'http://schemas.openxmlformats.org/package/2006/';
+    const style = (id, name, ppr, rpr) => `<w:style w:type="paragraph" w:styleId="${id}"><w:name w:val="${name}"/><w:basedOn w:val="Normal"/><w:qFormat/><w:pPr>${ppr}</w:pPr><w:rPr>${rpr}</w:rPr></w:style>`, big = n => `<w:b/><w:bCs/><w:sz w:val="${n}"/><w:szCs w:val="${n}"/>`;
+    const z = ZIP.maker();
+    z.add('[Content_Types].xml', `${HEAD}<Types xmlns="${PKG}content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="${TYPE}document.main+xml"/><Override PartName="/word/styles.xml" ContentType="${TYPE}styles+xml"/><Override PartName="/word/numbering.xml" ContentType="${TYPE}numbering+xml"/></Types>`);
+    z.add('_rels/.rels', `${HEAD}<Relationships xmlns="${PKG}relationships"><Relationship Id="rId1" Type="${REL}/officeDocument" Target="word/document.xml"/></Relationships>`);
+    z.add('word/_rels/document.xml.rels', `${HEAD}<Relationships xmlns="${PKG}relationships"><Relationship Id="rId1" Type="${REL}/styles" Target="styles.xml"/><Relationship Id="rId2" Type="${REL}/numbering" Target="numbering.xml"/></Relationships>`);
+    z.add('word/styles.xml', `${HEAD}<w:styles ${NS}><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial"/><w:sz w:val="24"/><w:szCs w:val="24"/><w:lang w:val="en-US" w:bidi="he-IL"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="120" w:line="320" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>${style('Title', 'Title', '<w:spacing w:after="240"/>', big(40))}${style('Heading1', 'heading 1', '<w:keepNext/><w:spacing w:before="320" w:after="120"/><w:outlineLvl w:val="0"/>', big(30))}${style('Quote', 'Quote', '<w:spacing w:before="160" w:after="80"/>', '')}${style('ListBullet', 'List Bullet', '<w:numPr><w:numId w:val="1"/></w:numPr>', '')}</w:styles>`);
+    z.add('word/numbering.xml', `${HEAD}<w:numbering ${NS}><w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="bullet"/><w:lvlText w:val="•"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="500" w:hanging="300"/></w:pPr></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num></w:numbering>`);
+    z.add('word/document.xml', `${HEAD}<w:document ${NS}><w:body>${doc.join('')}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1304" w:right="1304" w:bottom="1304" w:left="1304" w:header="708" w:footer="708" w:gutter="0"/><w:bidi/></w:sectPr></w:body></w:document>`);
+    const type = TYPE + 'document';
+    return new File([z.done(type)], fileName('הערות - ' + book.title) + '.docx', { type });
+  }
+  $('#tonotes').onclick = () => hand({ text: asText() }, copy);
+  $('#toword').onclick = () => { const f = asWord(); hand({ files: [f] }, () => saveAs(f)); };
+  $('#tocopy').onclick = copy;
+
+  // ---------- a book to another device and back ----------
+  let sound = true, ready = null, moving = 0;
+  const reset = () => { ready = null; moving++; $('#movego').disabled = false; $('#movego').textContent = 'הכן את הקובץ'; $('#movestate').textContent = ''; $('#movesound').disabled = false; $('#movesound').textContent = sound ? 'כלולות' : 'לא כלולות'; $('#movesound').setAttribute('aria-pressed', sound); };
+  $('#moveopen').onclick = () => { reset(); $('#move').showModal(); };
+  $('#moveclose').onclick = () => $('#move').close(); $('#move').onclose = reset;
+  $('#movesound').onclick = () => { sound = !sound; reset(); };
+  $('#movego').onclick = async () => {
+    if (ready) return hand({ files: [ready] }, () => saveAs(ready));             // a second tap: sharing is allowed only right after one
+    const b = book, me = ++moving, say = t => { if (me === moving) $('#movestate').textContent = t; };
+    $('#movego').disabled = $('#movesound').disabled = true; say('מכין…');
+    try {
+      const f = await LOCAL.pack(b.id, { sound, place: { at: +store('at-' + b.id) || 0, pg: +store('pg-' + b.id) || 0 } }, (k, n) => k % 5 || say(`מכין: ${k} מתוך ${n}`));
+      if (me !== moving) return;
+      ready = new File([f], fileName(b.title) + '.zip', { type: 'application/zip' });
+      $('#movego').textContent = 'שתף את הקובץ'; say(`הקובץ מוכן, ${Math.max(1, Math.round(f.size / 1048576))} MB.`);
+    } catch (e) { note('pack: ' + e.message); say(e.message || 'הקובץ לא הוכן'); } finally { if (me === moving) $('#movego').disabled = $('#movesound').disabled = false; }
+  };
+  $('#movein').onclick = e => { e.target.value = ''; picking = true; }; $('#movein').addEventListener('cancel', () => picking = false);
+  $('#movein').onchange = async e => {
+    const f = e.target.files[0]; picking = false; if (!f) return;
+    sending++; say('מוסיף את הספר…');
+    try {
+      const r = await LOCAL.unpack(f, (k, n) => k % 5 || say(`מוסיף את הספר: ${k} מתוך ${n}`));
+      if (r.fresh && r.place) { store('at-' + r.id, Math.floor(+r.place.at) || 0); if (+r.place.pg) store('pg-' + r.id, Math.floor(+r.place.pg)); }
+      if (!book) await home(); say(r.fresh ? `"${r.title}" נוסף למדף` : `"${r.title}" כבר כאן. הסימונים וההערות משני המכשירים חוברו.`, 6000);
+    } catch (x) { fail(x); } finally { sending--; }
+  };
+
+  // ---------- keyboard ----------
+  addEventListener('keydown', e => {
+    if (!reading() || !tablet.matches || document.querySelector('dialog[open]')) return;
+    if ((e.metaKey || e.ctrlKey) && e.code === 'KeyF' && !focused()) { e.preventDefault(); pane(true, 'find'); $('#findin').focus(); $('#findin').select(); return; }
+    if (e.key === 'Escape') { if (/INPUT|TEXTAREA/.test(e.target.tagName)) e.target.blur(); else if (pick) choose(null); else if (marking) mode(false); return; }
+    if (e.metaKey || e.ctrlKey || e.altKey || /INPUT|TEXTAREA/.test(e.target.tagName) || !words.length) return;
+    if (e.code === 'ArrowRight') { e.preventDefault(); $('#again').click(); }
+    if (e.code === 'ArrowLeft') { e.preventDefault(); const { to } = sentence(cur); if (words[to + 1]) playFrom(to + 1); }
+    if (focused()) return;
+    if (e.code === 'KeyM') { const s = pick || sentence(cur); choose(s); mark(); say('המשפט סומן', 1500); }
+    if (e.code === 'KeyN') { e.preventDefault(); pane(true, 'notes'); $('#point').focus(); }
+  });
+
+  // ---------- what the reading screen tells ----------
+  let shownBook = '', count = 0;
+  study.drawn = () => {
+    if (words[0] && words[0].fresh === undefined) words[0].fresh = true;         // the words were drawn anew
+    paint();
+    if (book.id !== shownBook || words.length !== count) { shownBook = book.id; count = words.length; listed = ''; if (paned() && tab === 'toc') contents(); }
+    list();
+    if (tab === 'src') source();
+  };
+  study.leave = () => { flush(); if (pick || marking) mode(false); $('#ret').hidden = true; own = null; seen = ''; shownBook = ''; painted = ''; listed = ''; $('#findin').value = ''; $('#hits').replaceChildren(); $('#findn').textContent = ''; $('#marks').replaceChildren(); $('#toc').replaceChildren(); $('#srcbox').replaceChildren(); if (!wide.matches) pane(false); };
+  const shown = show; show = v => { shown(v); if (v === 'reader' && book) requestAnimationFrame(() => { list(true); if (tab === 'toc' && paned()) contents(); source(); }); };
+})();

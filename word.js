@@ -5,22 +5,11 @@ const WORD = (() => {
 
   // ---------- .docx ----------
   async function unzip(file) {
-    const from = Math.max(0, file.size - 65557), end = new DataView(await file.slice(from).arrayBuffer());
-    let e = end.byteLength - 22;
-    while (e >= 0 && end.getUint32(e, true) !== 0x06054b50) e--;
-    if (e < 0) throw Error(BAD);
-    const at = end.getUint32(e + 16, true), dir = new DataView(await file.slice(at, at + end.getUint32(e + 12, true)).arrayBuffer()), files = new Map;
-    for (let i = 0; i + 46 <= dir.byteLength && dir.getUint32(i, true) === 0x02014b50;) {
-      const n = dir.getUint16(i + 28, true);
-      files.set(new TextDecoder().decode(new Uint8Array(dir.buffer, i + 46, n)), { method: dir.getUint16(i + 10, true), size: dir.getUint32(i + 20, true), at: dir.getUint32(i + 42, true) });
-      i += 46 + n + dir.getUint16(i + 30, true) + dir.getUint16(i + 32, true);
-    }
+    const z = await ZIP.open(file);
+    if (!z) throw Error(BAD);
     return async name => {                                                       // one XML file, or null
-      const f = files.get(name);
-      if (!f) return null;
-      const h = new DataView(await file.slice(f.at, f.at + 30).arrayBuffer()), s = f.at + 30 + h.getUint16(26, true) + h.getUint16(28, true), raw = file.slice(s, s + f.size);
-      const text = await new Response(f.method ? raw.stream().pipeThrough(new DecompressionStream('deflate-raw')) : raw).text(), xml = new DOMParser().parseFromString(text, 'application/xml');
-      if (xml.getElementsByTagName('parsererror').length) throw Error(BAD);
+      const text = await z.text(name), xml = text === null ? null : new DOMParser().parseFromString(text, 'application/xml');
+      if (xml?.getElementsByTagName('parsererror').length) throw Error(BAD);
       return xml;
     };
   }

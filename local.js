@@ -140,6 +140,7 @@ const LOCAL = (() => {
   const view = b => ({
     id: b.id, title: b.title || 'ספר חדש', rev: b.rev || 0, cover: b.cover || 0, tail: b.tail, stale: stale(b),
     segments: b.segments.map(s => ({ ...s, paras: s.paras.map(shown), heads: s.paras.flatMap((p, i) => p.startsWith('# ') ? [i] : []) })),
+    marks: (b.marks || []).filter(m => !m.gone),
     held: resting() ? hold.why : '',
     pages: b.pages.map(p => ({ id: p.id, state: p.state, error: p.error, weak: WEAK.includes(p.source), again: !!p.again, photo: !!(p.photo || p.pdf), pdf: p.pdf ? p.n : 0, empty: p.state === 'ok' && !p.text })),
   });
@@ -570,14 +571,57 @@ const LOCAL = (() => {
   const books = {}, named = f => (f || '').replace(/\.(?:pdf|do[ct][xm]?)$/i, '').replace(/_+/g, ' ').trim().slice(0, 80);
   let loaded;
   const load = () => loaded ||= (async () => {
-    for (const k of await keysOf('books')) {
-      const b = books[k] = await read('books', k);
-      for (const p of b.pages) if (p.again || p.state === 'wait' || p.state === 'work') {          // closed in the middle: go on
-        if (p.photo || p.pdf) queueRead(b, p); else Object.assign(p, { state: 'error', error: 'הצילום לא נשמר. צלם שוב.' });
-      }
-    }
+    for (const k of await keysOf('books')) goOn(books[k] = await read('books', k));
     navigator.storage?.persist?.();
   })();
+  function goOn(b) {
+    for (const p of b.pages) if (p.again || p.state === 'wait' || p.state === 'work') {            // closed in the middle: go on
+      if (p.photo || p.pdf) queueRead(b, p); else Object.assign(p, { state: 'error', error: 'הצילום לא נשמר. צלם שוב.' });
+    }
+  }
+  // A highlight, a note on it, or a point written beside the text. What was deleted leaves a trace, so that another device deletes it too.
+  const str = (v, n) => String(v ?? '').slice(0, n), whole = v => Math.max(0, Math.floor(+v) || 0);
+  const marked = m => ({ id: str(m.id, 24), at: whole(m.at), n: whole(m.n), page: whole(m.page), text: str(m.text, 5e4), color: /^[ygbp]$/.test(m.color) ? m.color : '', note: str(m.note, 5e4), time: whole(m.time), ...(m.gone ? { gone: true, text: '', note: '' } : {}) });
+
+  // ---------- a book as one file, for another device ----------
+  async function pack(id, { sound, place }, progress) {
+    await load();
+    const b = books[id], z = ZIP.maker(), files = [], voices = {}, own = new Set(b.pages.map(p => p.id)), spoken = new Set((await keysOf('voices')).filter(k => String(k).startsWith(id + '_')));
+    const keys = (await keysOf('files')).filter(k => own.has(k) || String(k).startsWith(id + '_') && (sound || !spoken.has(k)));
+    for (const [i, k] of keys.entries()) {
+      const f = await read('files', k);
+      if (f instanceof ArrayBuffer) { z.add('files/' + i, f); files.push({ k, f: 'files/' + i }); } else if (f) files.push({ k, v: f });
+      if (sound && spoken.has(k)) voices[k] = await read('voices', k);
+      progress?.(i + 1, keys.length);
+    }
+    z.add('book.json', JSON.stringify({ app: 'book-reader', version: 1, book: b, place, files, voices }));
+    return z.done();
+  }
+  // Where the book is already here, only what is missing is added, and the notes of both devices are joined.
+  async function unpack(file, progress) {
+    await load();
+    const no = () => Error('זה לא קובץ של ספר מהאפליקציה הזאת.'), z = await ZIP.open(file).catch(() => null);
+    if (!z?.has('book.json')) throw no();
+    let d; try { d = JSON.parse(await z.text('book.json')); } catch { throw no(); }
+    const n = d.book, ok = v => typeof v === 'string' && /^\w{1,24}$/.test(v);
+    if (d.app !== 'book-reader' || !ok(n?.id) || !Array.isArray(n.pages) || !Array.isArray(n.segments) || !Array.isArray(d.files) || !n.pages.every(p => ok(p?.id))) throw no();
+    const old = books[n.id], own = new Set(n.pages.map(p => p.id)), have = new Set(await keysOf('files')), added = [];
+    n.marks = (Array.isArray(n.marks) ? n.marks : []).map(marked);
+    try {
+      for (const [i, f] of d.files.entries()) {
+        const k = String(f.k);
+        if ((own.has(k) || k.startsWith(n.id + '_')) && !have.has(k)) { const v = f.f ? await z.bytes(f.f) : f.v; if (!v) throw Error('הקובץ לא שלם. הכן אותו שוב במכשיר הראשון.'); added.push(k); await write('files', k, v); if (d.voices?.[k]) await write('voices', k, d.voices[k]); }
+        progress?.(i + 1, d.files.length);
+      }
+    } catch (e) { for (const k of added) for (const s of ['files', 'voices']) await drop(s, k).catch(() => {}); throw e; }
+    if (!old) { goOn(books[n.id] = n); await save(n); return { id: n.id, title: n.title, fresh: true, place: d.place }; }
+    const marks = new Map((old.marks || []).map(m => [m.id, m])), had = new Set(old.pages.map(p => p.id));
+    for (const m of n.marks) if (!marks.has(m.id) || marks.get(m.id).time < m.time) marks.set(m.id, m);
+    if (old.pages.every(p => own.has(p.id)) && n.pages.some(p => !had.has(p.id))) { Object.assign(old, n, { cover: old.cover || n.cover, rev: (old.rev || 0) + 1 }); goOn(old); }      // pages were added on the other device
+    old.cover ||= n.cover; old.marks = [...marks.values()];
+    await save(old);
+    return { id: old.id, title: old.title, fresh: false };
+  }
   async function api(url, o = {}) {
     await load();
     const [path, qs] = url.split('?'), q = new URLSearchParams(qs), s = path.split('/'), post = o.method === 'POST', skip = q.get('cite') !== '1';
@@ -625,6 +669,12 @@ const LOCAL = (() => {
         if (o.body) { await write('files', b.id + '_cover', await o.body.arrayBuffer()); b.cover = Date.now(); } else { b.cover = 0; await drop('files', b.id + '_cover'); }
         await save(b);
         return view(b);
+      case 'mark': {
+        const m = marked({ ...JSON.parse(o.body), time: Date.now() }), l = b.marks ||= [], i = l.findIndex(x => x.id === m.id);
+        if (i < 0) l.push(m); else l[i] = m;
+        await save(b);
+        return view(b).marks;
+      }
       case 'refresh': if (stale(b)) await refresh(b); return view(b);
       case 'flush': await settle(b, true); return view(b);
       case 'title': b.title = o.body.trim().slice(0, 80) || b.title; await save(b); return view(b);
@@ -681,7 +731,7 @@ const LOCAL = (() => {
     if (!r.ok) throw Error('Google לא מקבלת את המפתח הזה. ודא שהעתקת את כולו.');
   }
   return {
-    api, note, notes, key, check, talk, audio: id => link(id, 'audio/wav'), cover: id => link(id + '_cover', 'image/jpeg'), photo,
+    api, pack, unpack, rid, note, notes, key, check, talk, audio: id => link(id, 'audio/wav'), cover: id => link(id + '_cover', 'image/jpeg'), photo,
     used: async () => (await navigator.storage?.estimate?.())?.usage || 0, test: { ends, samples, polish, pauses, hash, speech, split, clean, timing, pagesOf, settle, blocked, wav, write, books },
   };
 })();

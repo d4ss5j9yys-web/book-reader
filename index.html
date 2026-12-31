@@ -86,11 +86,39 @@ dialog h2{font:700 26px/1.2 var(--book);margin:0 0 14px}
 [data-view=reader].tools #bar{display:flex;height:auto;padding:8px var(--side) max(8px,env(safe-area-inset-bottom))}[data-view=reader].tools #play{width:56px;height:56px}
 [data-view=reader] #status{top:auto;bottom:16px;inset-inline:var(--side);width:fit-content;padding:9px 18px;font-size:15px}[data-view=reader].tools #status{bottom:88px}
 }
+/* A tablet: the text, and beside it a pane for notes, contents, search and the page itself. */
+.tab{display:none!important}#pane,.keys{display:none}
+:root{--my:#f7e8ac;--mg:#c4e5c1;--mb:#c1dbf0;--mp:#f4d0da}@media(prefers-color-scheme:dark){:root{--my:#6b5c1e;--mg:#2f5f36;--mb:#2c5273;--mp:#6f3a4b}}
+#text .m-y{background:var(--my)}#text .m-g{background:var(--mg)}#text .m-b{background:var(--mb)}#text .m-p{background:var(--mp)}#text .pick{background:var(--act);color:var(--on)}#text .found{outline:2px solid var(--act);outline-offset:1px;border-radius:3px}
+#text :is(.m-y,.m-g,.m-b,.m-p,.pick){padding-inline-end:.27em;margin-inline-end:-.27em}#text .noted{text-decoration:underline dotted 2px;text-underline-offset:.28em}
+@media(min-width:700px) and (min-height:541px){
+.tab{display:inline-flex!important}.keys{display:block}.tab[hidden]{display:none!important}
+#home{max-width:62em}#shelf{grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:24px 26px}.cover,#new{height:216px}#pages{max-width:44em}
+dialog{margin:auto;border-radius:26px}
+[data-view=reader]{--pane:0px;--gap:max(20px,calc((100vw - var(--pane) - var(--size)*29)/2))}
+[data-view=reader] #page{margin:0 var(--gap) 0 calc(var(--pane) + var(--gap))}[data-view=reader] #frame{inset:var(--top) var(--gap) var(--foot) calc(var(--pane) + var(--gap))}[data-view=reader] #text{padding-inline:48px}
+[data-view=reader] #rtop{left:var(--pane);max-width:none;margin:0;padding-inline:24px}[data-view=reader] #bar{left:var(--pane)}[data-view=reader] #status{left:calc(var(--pane) + 20px)}
+#marker[aria-pressed=true],#paneb[aria-pressed=true]{background:var(--act);color:var(--on)}.marking #text{cursor:text}
+.paned #pane{position:fixed;z-index:6;inset:0 auto 0 0;width:min(400px,88vw);display:flex;flex-direction:column;background:var(--page);border-right:1px solid var(--line);box-shadow:0 0 40px #0003;padding:calc(env(safe-area-inset-top) + 10px) 0 calc(max(env(safe-area-inset-bottom),12px) + var(--kb,0px))}
+.focus #pane{display:none}
+#tabs{display:flex;gap:4px;padding:0 14px 10px;border-bottom:1px solid var(--line)}#tabs button{flex:1;border:0;min-height:44px;padding:0 4px;font-size:16px;border-radius:12px;color:var(--soft)}#tabs button[aria-selected=true]{background:var(--strip);color:var(--ink);font-weight:500}#tabs #panex{flex:none;width:44px}
+.sec{flex:1;min-height:0;display:flex;flex-direction:column}.roll{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:6px 18px 18px}.foot{padding:12px 18px 0;border-top:1px solid var(--line)}
+.sec textarea,.sec input{width:100%;padding:10px 14px;font-size:17px;line-height:1.5;resize:none}.sec input{min-height:48px}
+.mk{padding:14px 0 6px;border-bottom:1px solid var(--line)}.mk:last-child{border:0}.mk .q{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden;width:100%;border:0;border-right:5px solid var(--c,var(--line));border-radius:0;padding:0 12px 0 0;min-height:0;text-align:start;white-space:normal;font:18px/1.55 var(--book);unicode-bidi:plaintext;margin-bottom:8px}
+.mk.y{--c:#e0b62e}.mk.g{--c:#5fae5d}.mk.b{--c:#5595d0}.mk.p{--c:#d97592}.mk textarea{background:var(--room);border-color:transparent;unicode-bidi:plaintext;display:block}
+.mk .end{display:flex;justify-content:space-between;align-items:center}.mk .end button{border:0;min-height:44px;padding:0 8px;font-size:14px;color:var(--soft)}.mk .end .main{color:var(--on)}
+.go{display:block;width:100%;border:0;border-bottom:1px solid var(--line);border-radius:0;text-align:start;white-space:normal;padding:12px 2px;line-height:1.45;unicode-bidi:plaintext}.go small{display:block;color:var(--soft);font-size:14px}.go mark{background:#f2cf5b80;color:inherit}
+#srcbox{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:12px 18px}#srcbox img{width:100%;display:block;border-radius:4px}#srcbox.big img{width:240%;max-width:none}
+#pick,#ret{position:fixed;z-index:5;bottom:calc(var(--foot) + 14px);left:calc(var(--pane) + (100vw - var(--pane))/2);transform:translateX(-50%);background:var(--deep);color:var(--deepon);border:0;border-radius:26px;box-shadow:0 6px 24px #0004}
+#pick{padding:6px 10px;gap:4px;align-items:center;max-width:calc(100vw - var(--pane) - 24px)}#pick button{border:0;min-width:48px;padding:0 10px}#pick i{width:28px;height:28px;border-radius:14px;display:block;border:2px solid #fff6}
+.focus :is(#pick,#ret){display:none!important}
+}
+@media(min-width:1000px) and (min-height:541px) and (orientation:landscape){[data-view=reader].paned:not(.focus){--pane:clamp(340px,33vw,440px)}.paned #pane{width:var(--pane);box-shadow:none}}
 </style>
 <svg hidden><defs>
  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="currentColor"/></symbol><symbol id="i-pause" viewBox="0 0 24 24"><path d="M8.5 5.5v13M15.5 5.5v13" stroke-width="3.2"/></symbol>
  <symbol id="i-focus" viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></symbol><symbol id="i-unfocus" viewBox="0 0 24 24"><path d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/></symbol><symbol id="i-dots" viewBox="0 0 24 24"><path d="M6 12h.01M12 12h.01M18 12h.01" stroke-width="3"/></symbol><symbol id="i-sprout" viewBox="0 0 24 24"><path d="M12 20v-9M12 13C12 8.5 9 6 4.5 6 4.5 10.500 7.500 13 12 13ZM12 11C12 7 14.500 4.500 19.500 4.500 19.500 8.500 16.500 11 12 11Z"/></symbol><symbol id="i-send" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
- <symbol id="i-back" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></symbol><symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+ <symbol id="i-pen" viewBox="0 0 24 24"><path d="M14.500 4.500l5 5L10 19H5v-5zM12 7l5 5M4 22h16"/></symbol><symbol id="i-pane" viewBox="0 0 24 24"><rect x="3.500" y="5" width="17" height="14" rx="2"/><path d="M10 5v14M6 9h1.500M6 12h1.500"/></symbol><symbol id="i-back" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></symbol><symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
  <symbol id="i-cam" viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></symbol><symbol id="i-img" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="2"/><path d="M4 16l5-5 4 4 3-3 4 4"/></symbol>
  <symbol id="i-file" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 13h6M9 17h6"/></symbol><symbol id="i-again" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.5-5.8M4 4v4h4"/></symbol>
  <symbol id="i-set" viewBox="0 0 24 24"><path d="M4 8h3m4 0h9M4 16h9m4 0h3"/><circle cx="9" cy="8" r="2"/><circle cx="15" cy="16" r="2"/></symbol>
@@ -104,7 +132,7 @@ dialog h2{font:700 26px/1.2 var(--book);margin:0 0 14px}
   <div style="display:flex;gap:8px;margin-top:8px"><input id="keyin" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" dir="ltr" style="flex:1;min-width:0;min-height:48px"><button id="keysave" class="main">שמור</button></div>
   <p class="note">נשמר רק בטלפון הזה, ונשלח רק ל-Google.</p></div></form>
  <div id="shelf"><button id="new"><svg width="30" height="30"><use href="#i-plus"/></svg>ספר חדש<small>צילום, תמונות, PDF או Word</small></button></div>
- <p style="margin:26px 0 0"><button id="manage" hidden style="border:0;padding:0;color:var(--soft);font-size:15px">מחיקת ספרים</button></p>
+ <p style="margin:26px 0 0;display:flex;flex-wrap:wrap;gap:0 24px;color:var(--soft)"><label class="btn" style="position:relative;border:0;padding:0;font-size:15px">הוספת ספר ממכשיר אחר<input type="file" accept=".zip,application/zip" id="movein"></label><button id="manage" hidden style="border:0;padding:0;font-size:15px">מחיקת ספרים</button></p>
  <button id="cont" hidden><span><b></b><small></small></span><i><svg width="26" height="26"><use href="#i-play"/></svg></i></button>
 </main>
 
@@ -121,7 +149,7 @@ dialog h2{font:700 26px/1.2 var(--book);margin:0 0 14px}
  <p id="pstate" class="note" role="status" hidden></p>
  <div id="plist"></div>
  <input type="file" accept="image/*" capture="environment" id="reshoot" tabindex="-1" aria-hidden="true">
- <p style="margin-top:18px;display:flex;flex-wrap:wrap;gap:8px"><button id="rename">שנה שם</button><button id="del">מחק ספר</button></p>
+ <p style="margin-top:18px;display:flex;flex-wrap:wrap;gap:8px"><button id="rename">שנה שם</button><button id="moveopen">העבר למכשיר אחר</button><button id="del">מחק ספר</button></p>
  <form id="nameform" hidden style="display:flex;gap:8px"><input id="name" aria-label="שם הספר" style="flex:1;min-width:0"><button class="main">שמור</button></form>
  <div class="dock"><div class="row"><button id="go" class="main" style="flex:1;min-height:60px;font-size:20px;border-radius:22px"></button></div></div>
 </main>
@@ -129,7 +157,7 @@ dialog h2{font:700 26px/1.2 var(--book);margin:0 0 14px}
 <main id="reader" hidden>
  <div id="page"><div id="strip" hidden></div><div id="text"></div></div>
  <div id="frame"></div>
- <div id="rtop"><button id="rlib" class="back"><svg width="22" height="22"><use href="#i-back"/></svg>המדף</button><span id="rtitle"></span><span class="group" style="flex:none;gap:0"><button id="focus" class="talk" aria-label="מצב פוקוס: רק המילים"><svg width="22" height="22"><use href="#i-focus"/></svg></button><button class="talk" aria-label="הגנן: שאלה, תקלה או רעיון"><svg width="24" height="24"><use href="#i-sprout"/></svg></button></span></div>
+ <div id="rtop"><button id="rlib" class="back"><svg width="22" height="22"><use href="#i-back"/></svg>המדף</button><span id="rtitle"></span><span class="group" style="flex:none;gap:0"><button id="marker" class="talk tab" aria-label="מצב סימון" aria-pressed="false"><svg width="24" height="24"><use href="#i-pen"/></svg></button><button id="paneb" class="talk tab" aria-label="חלונית הערות, תוכן, חיפוש ומקור" aria-pressed="false"><svg width="24" height="24"><use href="#i-pane"/></svg></button><button id="focus" class="talk" aria-label="מצב פוקוס: רק המילים"><svg width="22" height="22"><use href="#i-focus"/></svg></button><button class="talk" aria-label="הגנן: שאלה, תקלה או רעיון"><svg width="24" height="24"><use href="#i-sprout"/></svg></button></span></div>
  <button id="unfocus" class="edge" aria-label="יציאה ממצב פוקוס"><svg width="22" height="22"><use href="#i-unfocus"/></svg></button><button id="edots" class="edge" aria-label="הצג כפתורים" aria-expanded="false"><svg width="24" height="24"><use href="#i-dots"/></svg></button><button id="eplay" class="edge"><svg width="24" height="24"><use href="#i-play"/></svg></button>
  <div id="bar" class="dock">
   <div id="tune" class="row" hidden><div class="group" role="group" aria-label="מהירות"><button id="slow" aria-label="לאט יותר">−</button><span id="rate"></span><button id="fast" aria-label="מהר יותר">+</button></div><button id="step">מילה־מילה</button></div>
@@ -137,6 +165,16 @@ dialog h2{font:700 26px/1.2 var(--book);margin:0 0 14px}
    <button id="play" class="ic main"><svg width="32" height="32"><use href="#i-play"/></svg></button>
    <button id="speed" class="ic" aria-expanded="false" aria-controls="tune"></button><button id="topages" class="ic" aria-label="עמודים והוספת עמודים"><svg width="28" height="28"><use href="#i-file"/></svg></button></div>
  </div>
+<aside id="pane" aria-label="הערות, תוכן, חיפוש ומקור">
+ <div id="tabs" role="tablist"><button role="tab" data-t="notes">הערות</button><button role="tab" data-t="toc">תוכן</button><button role="tab" data-t="find">חיפוש</button><button role="tab" data-t="src">מקור</button><button id="panex" aria-label="סגור את החלונית">✕</button></div>
+ <section class="sec" data-s="notes"><div style="padding:12px 18px 6px"><textarea id="point" rows="2" aria-label="נקודה חדשה" placeholder="נקודה חדשה, ליד המקום שבו אתה קורא" dir="auto"></textarea><button id="pointadd" class="main wide" style="margin-top:8px">הוסף נקודה</button></div><div id="marks" class="roll"></div>
+  <div class="foot" id="outs"><div class="row"><button id="tonotes" style="flex:1">ל-Notes</button><button id="toword" style="flex:1">ל-Word</button><button id="tocopy">העתק</button></div></div></section>
+ <section class="sec" data-s="toc" hidden><div id="toc" class="roll"></div></section>
+ <section class="sec" data-s="find" hidden><div style="padding:12px 18px 6px"><input id="findin" type="search" aria-label="חיפוש בספר" placeholder="חיפוש בספר" dir="auto" autocomplete="off" enterkeyhint="search"><p id="findn" class="note" role="status"></p></div><div id="hits" class="roll"></div></section>
+ <section class="sec" data-s="src" hidden><div id="srcbox"></div><p id="srcno" class="note" role="status" style="margin:0;padding:8px 18px;text-align:center"></p><div class="foot"><div class="row"><button id="srcprev">הקודם</button><button id="srcnow">לעמוד הנקרא</button><button id="srcnext">הבא</button></div></div></section>
+</aside>
+ <div id="pick" class="tab" role="toolbar" aria-label="סימון" hidden><button data-c="y" aria-label="צהוב"><i style="background:#f2cf5b"></i></button><button data-c="g" aria-label="ירוק"><i style="background:#8cc98a"></i></button><button data-c="b" aria-label="כחול"><i style="background:#86b8e6"></i></button><button data-c="p" aria-label="ורוד"><i style="background:#eba3b8"></i></button><button id="picknote">הערה</button><button id="pickplay">הקרא</button><button id="pickdel">מחק</button><button id="pickx" aria-label="בטל">✕</button></div>
+ <button id="ret" class="tab" hidden>חזרה למקום הקודם</button>
 </main>
 
 <dialog id="chat" aria-label="הגנן">
@@ -165,6 +203,7 @@ dialog h2{font:700 26px/1.2 var(--book);margin:0 0 14px}
  <div class="set"><button id="later">מאוחר יותר</button><span id="lag" style="direction:ltr"></span><button id="earlier">מוקדם יותר</button></div>
  <div class="set"><span>מפתח Google: <span id="keystate"></span></span><button id="keychange">החלף</button></div>
  <div class="set"><span>דוח תקלות<small>רשימת פעולות אחרונות, בלי טקסט מהספרים ובלי המפתח.</small></span><button id="report">העתק</button></div>
+ <p class="note keys">במקלדת: רווח מפעיל ועוצר, חץ ימינה משפט אחורה, חץ שמאלה משפט קדימה, M מסמן את המשפט, N נקודה חדשה, ⌘F חיפוש.</p>
  <p style="margin:16px 0 0"><button id="close" class="main wide">סגור</button></p>
 </dialog>
 <dialog id="take" aria-label="להאזין בלי אינטרנט">
@@ -175,6 +214,14 @@ dialog h2{font:700 26px/1.2 var(--book);margin:0 0 14px}
  <div id="takestate" role="status" style="margin-top:16px;font-weight:600"></div>
  <p style="margin:16px 0 0"><button id="takeclose" class="wide">סגור</button></p>
 </dialog>
+<dialog id="move" aria-label="העברה למכשיר אחר">
+ <h2>העברה למכשיר אחר</h2>
+ <p class="note">מכין קובץ אחד עם הספר, הכריכה, הסימונים וההערות. שלח אותו ב-AirDrop או שמור ב-Files, ובמכשיר השני בחר במדף "הוספת ספר ממכשיר אחר". אם הספר כבר נמצא שם, הסימונים וההערות משני המכשירים יתחברו.</p>
+ <div class="set"><span>הקלטות שכבר מוכנות<small>בלעדיהן הקובץ קטן יותר, וההקלטות ייעשו מחדש.</small></span><button id="movesound" aria-pressed="true">כלולות</button></div>
+ <p style="margin:16px 0 0"><button id="movego" class="wide main" style="min-height:60px;font-size:19px">הכן את הקובץ</button></p>
+ <p id="movestate" class="note" role="status"></p>
+ <p style="margin:16px 0 0"><button id="moveclose" class="wide">סגור</button></p>
+</dialog>
 <dialog id="fix">
  <h2 id="fixno" tabindex="-1" style="outline:0"></h2><img id="fiximg" alt="הצילום של העמוד" style="width:100%;border-radius:10px;margin:12px 0;display:block">
  <textarea id="fixtext" aria-label="הטקסט של העמוד" dir="rtl" style="width:100%;height:42vh;margin-top:12px;font:20px/1.6 var(--book);padding:12px"></textarea>
@@ -184,6 +231,7 @@ dialog h2{font:700 26px/1.2 var(--book);margin:0 0 14px}
 </dialog>
 <audio id="a" preload="auto"></audio>
 <script src="pdf.js"></script>
+<script src="zip.js"></script>
 <script src="word.js"></script>
 <script src="local.js"></script>
 <script src="chat.js"></script>
@@ -192,6 +240,7 @@ const $=s=>document.querySelector(s),a=$('#a');
 const store=(k,v)=>{try{return v===undefined?localStorage.getItem(k):localStorage.setItem(k,v)}catch{return null}};
 let managing=false,picking=false,book=null,words=[],first=[],segs={},cur=0,seg=-1,want=false,single=null,gap=0,turn=0,hungry=false,shown=0,thumbs={},sending=0;
 let rate=+store('rate')||1,step=store('step')==='1',voice=store('voice')||'f',size=+store('size')||27,lag=+store('lag')||0,cite=store('cite')==='1';
+const study={};// study.js fills it: notes, contents, search and the page itself, on a tablet
 let hideT;function say(t,ms){clearTimeout(hideT);$('#status').textContent=t||'';$('#status').hidden=!t;if(ms)hideT=setTimeout(()=>say(''),ms)}
 const api=(u,o)=>LOCAL.api(u,o);
 const post=(u,body)=>api(u,{method:'POST',body});
@@ -221,13 +270,13 @@ function cover(id){let h=7;for(const c of id)h=(h*31+c.charCodeAt(0))>>>0;const 
 async function openBook(id,v,play){try{enter(await api('book/'+id));show(v);if(v==='reader'){place(cur,true);if(play&&words.length){await fresh;if(book?.id===id&&!want)playFrom(cur)}}}catch(x){fail(x)}}
 const at=b=>{const p=+store('pg-'+b.id);return p?`עמוד ${Math.min(p,b.pages)} מתוך ${b.pages}`:b.pages===1?'עמוד אחד':b.pages+' עמודים'};
 const covers={};function coverOf(b){const c=covers[b.id];if(c?.v===b.cover)return c.url;c?.url.then(URL.revokeObjectURL,()=>{});const url=LOCAL.cover(b.id);covers[b.id]={v:b.cover,url};url.catch(()=>delete covers[b.id]);return url}
-async function home(){stop();turn++;book=null;show('home');try{const l=await api('books');$('#manage').hidden=!l.length;$('#plus').hidden=l.length<4;if(!l.length&&managing){managing=false;$('#manage').textContent='מחיקת ספרים'}
+async function home(){study.leave?.();stop();turn++;book=null;show('home');try{const l=await api('books');$('#manage').hidden=!l.length;$('#plus').hidden=l.length<4;if(!l.length&&managing){managing=false;$('#manage').textContent='מחיקת ספרים'}
  const last=!managing&&l.find(b=>b.id===store('last')&&store('pg-'+b.id));$('#cont').hidden=!last;if(last){$('#cont b').textContent='המשך: '+last.title;$('#cont small').textContent=at(last);$('#cont').onclick=()=>openBook(last.id,'reader',true)}
  $('#shelf').replaceChildren(...l.map(b=>{const r=document.createElement('div'),e=document.createElement('button'),t=document.createElement('b'),d=document.createElement('button'),k=cover(b.id);e.className='cover';e.style.cssText=`background:${k.bg};color:${k.f}`;e.innerHTML=k.svg;t.textContent=b.title;e.append(t);if(b.cover)coverOf(b).then(u=>{const i=[new Image,new Image];for(const x of i){x.alt='';x.src=u}i[1].alt=b.title;e.replaceChildren(...i)},()=>{});e.onclick=()=>openBook(b.id,'reader');d.className='under';r.append(e,d);
   if(!managing){d.textContent=at(b);const s=document.createElement('span');s.textContent='⋯';s.setAttribute('aria-hidden','true');s.style.fontSize='20px';d.append(s);d.setAttribute('aria-label',`${at(b)}. העמודים של ${b.title}`);d.onclick=()=>openBook(b.id,'pages');return r}
   d.textContent='מחק';d.style.cssText='border:1px solid var(--line);justify-content:center;border-radius:12px;margin-top:6px';d.setAttribute('aria-label','מחק את '+b.title);sureTap(d,'בטוח?',async()=>{await post(`book/${b.id}/remove`);await home();say('הספר נמחק',4000)});return r}),$('#new'));$('#new').hidden=managing}catch(e){fail(e)}}
 $('#new').onclick=$('#plus').onclick=()=>$('#add').showModal();/* no value may be returned here: false would cancel every tap inside */$('#addclose').onclick=()=>$('#add').close();$('#add').onclick=e=>{if(e.target===$('#add'))$('#add').close()};
-let fresh;function enter(b){fresh=null;stop();turn++;book=b;store('last',b.id);$('#strip').hidden=true;$('#tune').hidden=true;$('#speed').setAttribute('aria-expanded',false);words=[];first=[];segs={};seg=-1;shown=0;hungry=false;a.removeAttribute('src');$('#text').replaceChildren();cur=+store('at-'+b.id)||0;update(b);cur=Math.min(cur,Math.max(0,words.length-1));if(b.stale){say('מעדכן את הטקסט מהקובץ…');fresh=post(`book/${b.id}/refresh`).then(r=>{if(book?.id===r.id){say('');update(r)}},e=>{note('refresh: '+e.message);if(book?.id===b.id){say('');prepare(words[cur]?.c??0)}})}else prepare(words[cur]?words[cur].c:0)}
+let fresh;function enter(b){study.leave?.();fresh=null;stop();turn++;book=b;store('last',b.id);$('#strip').hidden=true;$('#tune').hidden=true;$('#speed').setAttribute('aria-expanded',false);words=[];first=[];segs={};seg=-1;shown=0;hungry=false;a.removeAttribute('src');$('#text').replaceChildren();cur=+store('at-'+b.id)||0;update(b);cur=Math.min(cur,Math.max(0,words.length-1));if(b.stale){say('מעדכן את הטקסט מהקובץ…');fresh=post(`book/${b.id}/refresh`).then(r=>{if(book?.id===r.id){say('');update(r)}},e=>{note('refresh: '+e.message);if(book?.id===b.id){say('');prepare(words[cur]?.c??0)}})}else prepare(words[cur]?words[cur].c:0)}
 const busy=b=>b.pages.some(p=>p.state==='wait'||p.state==='work'||p.again);
 let pollT;function poll(){clearTimeout(pollT);if(book&&(busy(book)||sending))pollT=setTimeout(async()=>{const id=book&&book.id;try{const b=await api('book/'+id);if(book&&book.id===id)update(b)}catch{}poll()},900)}
 // Segments are append-only, so new pages join the end and nothing the reader sees moves.
@@ -239,7 +288,7 @@ function update(b){if(!book||b.id!==book.id)return;if((b.rev||0)!==(book.rev||0)
    $('#text').append(p)})}
  shown=b.segments.length;if(b.tail){const p=document.createElement('p');p.className='tail';p.textContent=b.tail;$('#text').append(p)}
  drawPages();if(hungry&&first[seg+1]!==undefined){hungry=false;say('');playFrom(first[seg+1])}else if(hungry)atEnd();
- if(want||!$('#reader').hidden)prepare(words[cur]?words[cur].c:0);poll()}
+ if(want||!$('#reader').hidden)prepare(words[cur]?words[cur].c:0);poll();study.drawn?.()}
 // A page was read again or corrected: draw everything anew and find the same place by its words.
 function redo(b){$('#strip').hidden=true;const on=want,near=words.slice(cur,cur+8).map(w=>w.textContent),was=cur;stop();turn++;book=b;words=[];first=[];segs={};seg=-1;shown=0;a.key='';$('#text').replaceChildren();update(b);
  let best=Math.min(was,words.length-1);seek:for(const [n,far] of [[8,words.length+was],[3,400]]){const at=near.slice(0,n);for(let d=0;d<far;d++){const i=[was-d,was+d].find(i=>words[i]&&at.every((t,k)=>words[i+k]?.textContent===t));if(i!==undefined){best=i;break seek}}}
@@ -336,7 +385,7 @@ async function keyScreen(){const k=LOCAL.key();$('#keybox').hidden=!!k;$('#keyst
 $('#keyform').onsubmit=async e=>{e.preventDefault();const k=$('#keyin').value.trim();if(!k)return;$('#keysave').disabled=true;try{await LOCAL.check(k);LOCAL.key(k);$('#keyin').value='';keyScreen();say('המפתח נשמר בטלפון הזה',4000)}catch(x){fail(x)}finally{$('#keysave').disabled=false}};
 $('#keychange').onclick=()=>{$('#sheet').close();home();$('#keybox').hidden=false;$('#keyin').focus()};
 $('#report').onclick=async()=>{const t=[navigator.userAgent,'used '+Math.round(await LOCAL.used()/1048576)+' MB',...LOCAL.notes].join('\n');try{await navigator.clipboard.writeText(t);$('#report').textContent='הועתק'}catch{$('#report').textContent='לא הועתק'}setTimeout(()=>$('#report').textContent='העתק',2500)};
-keyScreen();if(!matchMedia('(display-mode: standalone)').matches&&/iPhone|iPad/.test(navigator.userAgent))$('#install').hidden=false;
+keyScreen();if(!matchMedia('(display-mode: standalone)').matches&&(/iPhone|iPad/.test(navigator.userAgent)||/Macintosh/.test(navigator.userAgent)&&navigator.maxTouchPoints>1))$('#install').hidden=false;
 // ----- the gardener -----
 const chat=(()=>{try{return JSON.parse(store('chat')||'[]')}catch{return[]}})();let thinking=false;
 async function appState(){const pages=book?.pages||[],n=s=>pages.filter(p=>p.state===s).length;return{version:(await globalThis.caches?.keys().catch(()=>[]))?.[0]||'',device:navigator.userAgent,installed:matchMedia('(display-mode: standalone)').matches,online:navigator.onLine,storageMB:Math.round(await LOCAL.used().catch(()=>0)/1048576),googleKey:!!LOCAL.key(),screen:!$('#home').hidden?'shelf':!$('#pages').hidden?'pages':'reading',
@@ -376,4 +425,5 @@ const ms=navigator.mediaSession;if(ms){ms.setActionHandler('play',()=>want||play
 a.addEventListener('play',()=>{if(ms&&book)ms.metadata=new MediaMetadata({title:book.title,artist:'קורא ספרים',artwork:[{src:'icon-512.png',sizes:'512x512',type:'image/png'}]})});
 ui();home();tick();
 </script>
+<script src="study.js"></script>
 </html>
