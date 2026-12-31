@@ -2,7 +2,7 @@
 // Every file stays whole, with its recordings, notes and place. It only carries `part`: which book it belongs to, the book's name, and its number there.
 const CHAPTERS = (() => {
   const el = (n, c, t) => { const e = document.createElement(n); if (c) e.className = c; if (t !== undefined) e.textContent = t; return e; };
-  let open = null, editing = false, gathering = null, seq = 0;                   // open: { of } a book of several files, or { id } one file with headings
+  let shown = null, open = null, editing = false, gathering = null, seq = 0;                   // open: { of } a book of several files, or { id } one file with headings
 
   // The shelf as the reader thinks of it: single files, and books made of several.
   function shelf(l) {
@@ -38,8 +38,9 @@ const CHAPTERS = (() => {
     known.set(b.segments, out); return out;
   }
   const where = () => !book ? null : book.part?.of ? { of: book.part.of } : heads(book).length > 1 ? { id: book.id } : null;      // the contents of the open book, when it has any
-  async function back() { const w = where(); return w ? view(w) : home(); }
-  async function openAny(g) { if (g.key.of) return view(g.key); try { return heads(await api('book/' + g.one.id)).length > 1 ? view(g.key) : openBook(g.one.id, 'reader'); } catch (e) { fail(e); } }
+  const page = () => where() || { id: book.id };                                 // the page of the open book; one without chapters has a page too
+  const back = () => book ? view(page()) : home();
+  const openAny = g => view(g.key);
   async function at_(id, i) { await openBook(id, 'reader'); if (book?.id === id && words[i]) place(i, true); }
 
   // ---------- the contents ----------
@@ -53,25 +54,26 @@ const CHAPTERS = (() => {
     const mine = ++seq, was = open && (open.of || open.id) === (key.of || key.id) && !$('#chapters').hidden;
     if (!was) editing = false; if (edit !== undefined) editing = edit;
     if (!was) { study.leave?.(); stop(); turn++; book = null; $('#chaplist').replaceChildren(); $('#chapgo').hidden = true; $('#chaptitle').textContent = ''; }
-    open = key; if (!was) show('chapters');
+    open = key; if (!was) { shown = null; $('#chapacts').hidden = true; show('chapters'); }
     try {
       const g = find(await api('books'), key), b = g && !key.of ? await api('book/' + key.id) : null;
       if (mine !== seq || $('#chapters').hidden) return;
       if (!g) return home();
+      shown = g; $('#chapacts').hidden = editing; $('#chapacts .moveopen').hidden = !!key.of; $('#chapadd').hidden = !editing;      // a file goes to another device by itself, from its own pages
       const cover = g.files.find(f => f.cover);
       wear(key.of || key.id, cover); mini($('#chapdrawn'), key.of || key.id, cover); $('#chapcover').hidden = !cover; if (cover) coverOf(cover).then(u => mine === seq && ($('#chapcover').src = u), () => $('#chapcover').hidden = true);
       $('#chaptitle').textContent = g.title; $('#chapters').classList.toggle('editing', editing); $('#chaptitle').hidden = editing; $('#chapname').hidden = !editing; $('#chapname').value = g.title;
       $('#chapedit').hidden = !key.of; $('#chapedit').textContent = editing ? 'סיום' : 'עריכה'; $('#chapedit').classList.toggle('main', editing); $('#chaptools').hidden = !editing; $('#chapcoverword').textContent = cover ? 'החלף כריכה' : 'הוסף כריכה';
       $('#chappages').hidden = !!key.of; $('#chapgo').hidden = true;
       const part = g.files.some(begun) && !editing ? read(g) : 0, more = !part || g.files.some(f => f.open) ? '' : g.files.every(done) ? ', נקרא' : ', עוד ' + lasts(left(g));
-      const ready = prep(g.files), rings = [], tell = s => prepBox($('#chapprep'), s, 'אפשר כבר להתחיל לקרוא. השאר מתווסף לבד.');
-      tell(ready); if (editing) $('#chapprep').hidden = true; else if (ready.wait) rings.push({ ids: g.files.map(f => f.id), paint: tell }); watch(rings);
+      const ready = prep(g.files), rings = [], text = b ? b.segments.length > 0 : g.files.some(f => f.words), draw = s => prepBox($('#chapprep'), s, text ? 'אפשר כבר להתחיל לקרוא. השאר מתווסף לבד.' : 'העמוד הראשון בזיהוי…'), tell = s => !text && s.wait !== ready.wait ? view(open) : draw(s);
+      draw(ready); if (editing) $('#chapprep').hidden = true; else if (ready.wait) rings.push({ ids: g.files.map(f => f.id), paint: tell }); watch(rings);
       $('#chapbar').hidden = !part; $('#chapbar').style.setProperty('--part', part);
       if (b) {
         const l = heads(b), i = +store('at-' + b.id) || 0, on = placed(b) ? l.findLastIndex(h => h.i <= i) : -1;
-        $('#chapsum').textContent = `${l.length} פרקים, ${b.pages.length} עמודים${more}`;
-        goOn(...(placed(b) ? ['המשך מהמקום שעצרת', at(g.one)] : ['התחל להקשיב', l[0]?.t || '']), () => openBook(b.id, 'reader', true));
-        $('#chaplist').replaceChildren(...l.map((h, n) => row(n + 1, h.t, 'עמוד ' + h.page + (n === on ? ' · אתה כאן' : ''), n === on, () => at_(b.id, h.i))));
+        $('#chapsum').textContent = (l.length > 1 ? l.length + ' פרקים, ' : '') + (b.pages.length === 1 ? 'עמוד אחד' : b.pages.length + ' עמודים') + more;
+        if (text) goOn(...(placed(b) ? ['המשך מהמקום שעצרת', at(g.one)] : ['התחל להקשיב', l[0]?.t || 'מההתחלה']), () => openBook(b.id, 'reader', true));
+        $('#chaplist').replaceChildren(...(l.length > 1 ? l : []).map((h, n) => row(n + 1, h.t, 'עמוד ' + h.page + (n === on ? ' · אתה כאן' : ''), n === on, () => at_(b.id, h.i))));
         return;
       }
       const f = g.files, last = f.reduce((x, y) => placed(y) > (x ? placed(x) : 0) ? y : x, null);
@@ -155,7 +157,7 @@ const CHAPTERS = (() => {
 
   function init() {
     $('#chaplib').onclick = () => home(); $('#gather').onclick = () => gather(true); $('#gatherno').onclick = () => gather(false); $('#gathergo').onclick = make;
-    $('#chapedit').onclick = () => view(open, !editing); $('#chapadd').onclick = () => add_(open); $('#newchap').onclick = () => add_(book.part?.of ? { of: book.part.of } : { id: book.id });
+    $('#chapedit').onclick = () => view(open, !editing); $('#chapadd').onclick = () => add_(open); every('.newchap', () => add_(!book ? open : book.part?.of ? { of: book.part.of } : { id: book.id }));
     $('#chappages').onclick = () => openBook(open.id, 'pages');
     $('#chapname').onchange = async e => { const v = e.target.value.trim(); if (!v || !open?.of) return; try { const g = find(await api('books'), open); if (g) await save(open.of, v, g.files); $('#chaptitle').textContent = v; } catch (x) { fail(x); } };
     sureTap($('#chapsplit'), 'לחץ שוב לפירוק', async () => { await save(open.of, '', []); await home(); say('הספר פורק. כל הפרקים חזרו למדף.', 5000); });
@@ -164,5 +166,6 @@ const CHAPTERS = (() => {
   }
   // Something changed on another device while the shelf or a contents page is on the screen.
   const refresh = () => $('#chapters').hidden ? home() : view(open);
-  return { shelf, read, left, done, jump, view, where, back, openAny, picked, bar, add: add_, join, next, tail, init, refresh, heads, get gathering() { return gathering; }, get busy() { return !!gathering || editing && !$('#chapters').hidden; }, get following() { return following; } };
+  const rename = (s, name) => save(s.of, name, s.files);
+  return { rename, get shown() { return shown; }, shelf, read, left, done, jump, view, where, back, openAny, picked, bar, add: add_, join, next, tail, init, refresh, heads, get gathering() { return gathering; }, get busy() { return !!gathering || editing && !$('#chapters').hidden; }, get following() { return following; } };
 })();

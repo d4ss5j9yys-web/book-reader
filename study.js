@@ -387,12 +387,12 @@
   // ---------- a book to another device and back ----------
   let sound = true, ready = null, moving = 0;
   const reset = () => { ready = null; moving++; $('#movego').disabled = false; $('#movego').textContent = 'הכן את הקובץ'; $('#movestate').textContent = ''; $('#movesound').disabled = false; $('#movesound').textContent = sound ? 'כלולות' : 'לא כלולות'; $('#movesound').setAttribute('aria-pressed', sound); };
-  $('#moveopen').onclick = () => { reset(); $('#move').showModal(); };
+  let moved = null; every('.moveopen', s => { moved = s.files[0]; reset(); $('#move').showModal(); });
   $('#moveclose').onclick = () => $('#move').close(); $('#move').onclose = reset;
   $('#movesound').onclick = () => { sound = !sound; reset(); };
   $('#movego').onclick = async () => {
     if (ready) return hand({ files: [ready] }, () => saveAs(ready));             // a second tap: sharing is allowed only right after one
-    const b = book, me = ++moving, say = t => { if (me === moving) $('#movestate').textContent = t; };
+    const b = moved, me = ++moving, say = t => { if (me === moving) $('#movestate').textContent = t; };
     $('#movego').disabled = $('#movesound').disabled = true; say('מכין…');
     try {
       const f = await LOCAL.pack(b.id, { sound, place: { at: +store('at-' + b.id) || 0, pg: +store('pg-' + b.id) || 0 } }, (k, n) => k % 5 || say(`מכין: ${k} מתוך ${n}`));
