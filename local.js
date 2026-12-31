@@ -106,6 +106,7 @@ const LOCAL = (() => {
   const got = async k => await read('files', k) ?? await cloud.file?.(k);        // a file, from the storage if it has not reached this device yet
   const save = async b => { b.time = Date.now(); await write('books', b.id, b); cloud.touch?.(b.id); };
   function settle(b, flush) {
+    if (off(b) && !waits(b)) b.queue = { off: false, t: Date.now() };
     while (b.next < b.pages.length) {
       const i = b.next, p = b.pages[i];
       if (p.state !== 'ok') break;
@@ -143,7 +144,7 @@ const LOCAL = (() => {
     id: b.id, title: b.title || 'ספר חדש', part: b.part, rev: b.rev || 0, cover: b.cover || 0, tail: b.tail, stale: stale(b),
     segments: b.segments.map(s => ({ ...s, paras: s.paras.map(shown), heads: s.paras.flatMap((p, i) => p.startsWith('# ') ? [i] : []) })),
     marks: (b.marks || []).filter(m => !m.gone),
-    held: resting() ? hold.why : '',
+    held: off(b) && waits(b) ? 'ההכנה מושהית. לחיצה על העיגול ממשיכה.' : resting() ? hold.why : '', ...standing(b),
     pages: b.pages.map(p => ({ id: p.id, state: p.state, error: p.error, weak: WEAK.includes(p.source), again: !!p.again, photo: !!(p.photo || p.pdf), pdf: p.pdf ? p.n : 0, empty: p.state === 'ok' && !p.text })),
   });
   function clean(text) {
@@ -279,17 +280,33 @@ const LOCAL = (() => {
     note(`page read by ${m} in ${((Date.now() - t0) / 1000).toFixed(1)} s, ${images.length} image(s)`);
     return { text: text.includes('NO_TEXT') ? '' : clean(text), source: m };
   }
-  const queueRead = (b, p) => { line.push([b, p]); pump(); };
+  // A book may be stopped (off), and then the next one in line goes on. t: when this was last said, on any device. Kept with the book, and forgotten when nothing of it is waiting.
+  const queued = q => q && typeof q === 'object' && whole(q.t) ? { off: !!q.off, t: whole(q.t) } : undefined;
+  const waits = b => b.pages.some(p => p.state === 'wait' || p.state === 'work' || p.again), off = b => !!b.queue?.off;
+  // In the order the pages will be read: a photo just taken goes before a long file.
+  const inLine = () => line.filter(([b]) => !off(b)).sort(([, p], [, q]) => !!p.pdf - !!q.pdf);
+  const turnOf = b => [...new Set(inLine().map(([b]) => b))].indexOf(b);
+  const standing = b => ({ off: off(b) && waits(b), turn: turnOf(b), rec: all[b.id] && all[b.id].state === 'voice' ? { done: doneOf(all[b.id]), total: all[b.id].total, off: !!all[b.id].off, waiting: behind(b.id) } : null });
+  async function halt(b, { off, only }) {
+    const x = all[b.id]?.state === 'voice' && all[b.id];
+    if (x && !!x.off !== off) { if (off) x.off = true; else prepareAll(b, x.voice, x.skip, doneOf(x)); }
+    if (only !== 'rec' && waits(b)) { if (!off) for (const p of b.pages) if (p.far) queueRead(b, p); b.queue = { off: !!off, t: Date.now() }; await write('books', b.id, b); cloud.touch?.(b.id); }
+    for (let i = 0; i < 3; i++) pump();
+  }
+  const queueRead = (b, p) => { delete p.far; if (!line.some(([, x]) => x === p)) line.push([b, p]); pump(); };
+  // A photo that has not come yet from the other device is waited for, about half an hour.
+  const gone = async p => { throw Object.assign(Error('no photo here'), { offline: !!cloud.on?.() && (p.tries = (p.tries || 0) + 1) < 200 }); };
   async function pump() {
     if (active >= 3 || !line.length || resting()) return;
+    const next = inLine()[0]; if (!next) return;
     active++;
-    const [[b, p]] = line.splice(Math.max(0, line.findIndex(([, p]) => !p.pdf)), 1), again = p.again;      // a photo just taken goes before a long file
+    const [[b, p]] = line.splice(line.indexOf(next), 1), again = p.again;
     try {
-      if (!b.pages.includes(p)) return;
+      if (!b.pages.includes(p) || p.far || !again && (p.state === 'ok' || p.state === 'error')) return;      // another device reads it (far), or has read it meanwhile
       if (!again) p.state = 'work';
       let r, error = null, offline = false;
       try {
-        const image = p.pdf ? await pdfPage(p) : { blob: new Blob([await got(p.id)], { type: 'image/jpeg' }) };
+        const image = p.pdf ? await pdfPage(p) : { blob: new Blob([await got(p.id) || await gone(p)], { type: 'image/jpeg' }) };
         r = image.blank ? { text: '', source: 'pdf' } : await readPhoto(image.blob);
         if (!r.text && !p.pdf) error = 'לא נמצא טקסט קריא. כדאי לצלם שוב, ישר מלמעלה ובאור טוב';
       } catch (e) {
@@ -300,7 +317,7 @@ const LOCAL = (() => {
         offline = !!e.offline; error = 'הזיהוי לא הצליח';
       }
       if (!b.pages.includes(p)) return;
-      if (offline) { if (!again) p.state = 'wait'; later.add(() => queueRead(b, p)); return; }        // photographed with no reception: goes on by itself later
+      if (offline) { if (!again) p.state = 'wait'; later.add(() => p.far || queueRead(b, p)); return; }        // photographed with no reception: goes on by itself later
       delete p.again;
       if (again && error) { await save(b); return; }
       const before = b.segments.length;
@@ -552,14 +569,17 @@ const LOCAL = (() => {
   }
 
   // ---------- preparing a whole book for listening with no reception ----------
-  const all = {};
-  async function prepareAll(b, voice, skip) {
-    const x = all[b.id] = { state: 'voice', done: 0, total: b.segments.length, seconds: 0 };
+  const all = {}, doneOf = x => Math.max(x.done, x.was || 0);                   // was: how far it had come before it was stopped, until the recordings are counted again
+  async function prepareAll(b, voice, skip, was = 0) {
+    const x = all[b.id] = { state: 'voice', done: 0, total: b.segments.length, seconds: 0, voice, skip, was }, mine = () => all[b.id] === x && !x.off;
     let n = 0, error;
-    const one = async () => { while (n < x.total && !error) { const i = n++; try { x.seconds += (await narrated(b, i, voice, skip)).seconds; x.done++; } catch (e) { error = e; } } };
+    const one = async () => { while (n < x.total && !error && mine() && books[b.id]) { if (behind(b.id)) { await new Promise(r => setTimeout(r, 400)); continue; } const i = n++; try { x.seconds += (await narrated(b, i, voice, skip)).seconds; x.done++; } catch (e) { error = e; } } };
     await Promise.all([one(), one()]);
+    if (!mine()) return;                                                         // stopped, or begun again: what was recorded is kept
     if (error) Object.assign(x, { state: 'error', error: `${x.done} מתוך ${x.total} קטעים מוכנים ושמורים. ${error.message}` }); else delete all[b.id];
   }
+  // One book is recorded at a time, in the order they were asked for.
+  function behind(id) { const l = Object.keys(all).filter(k => all[k].state === 'voice' && !all[k].off); return l.length > 1 && l[0] !== id; }
   // What is really recorded in this voice, counted from the recordings themselves.
   async function prepared(b, voice, skip) {
     const mine = IDBKeyRange.bound(b.id + '_', b.id + '_\uffff'), [keys, list] = await Promise.all([tx('voices', 'readonly', o => o.getAllKeys(mine)), tx('voices', 'readonly', o => o.getAll(mine))]), have = new Map(keys.map((k, i) => [k, list[i]]));
@@ -616,7 +636,7 @@ const LOCAL = (() => {
     const n = d.book, ok = v => typeof v === 'string' && /^\w{1,24}$/.test(v);
     if (d.app !== 'book-reader' || !ok(n?.id) || !Array.isArray(n.pages) || !Array.isArray(n.segments) || !Array.isArray(d.files) || !n.pages.every(p => ok(p?.id))) throw no();
     const old = books[n.id], own = new Set(n.pages.map(p => p.id)), have = new Set(await keysOf('files')), added = [];
-    n.marks = (Array.isArray(n.marks) ? n.marks : []).map(marked); n.part = parted(n.part);
+    n.marks = (Array.isArray(n.marks) ? n.marks : []).map(marked); n.part = parted(n.part); n.queue = queued(n.queue);
     try {
       for (const [i, f] of d.files.entries()) {
         const k = String(f.k);
@@ -644,7 +664,7 @@ const LOCAL = (() => {
     await load();
     const [path, qs] = url.split('?'), q = new URLSearchParams(qs), s = path.split('/'), post = o.method === 'POST', skip = q.get('cite') !== '1';
     if (s[0] === 'books') {
-      if (!post) return Object.values(books).filter(b => b.pages.length).sort((a, b) => b.time - a.time).map(b => ({ id: b.id, title: b.title || 'ספר חדש', pages: b.pages.length, cover: b.cover || 0, part: b.part, words: lengthOf(b), open: b.pages.some(p => p.state === 'wait' || p.state === 'work'), wait: b.pages.filter(p => p.state === 'wait' || p.state === 'work').length, bad: b.pages.filter(p => p.state === 'error').length, held: resting() ? hold.why : '' }));
+      if (!post) return Object.values(books).filter(b => b.pages.length).sort((a, b) => b.time - a.time).map(b => ({ id: b.id, title: b.title || 'ספר חדש', pages: b.pages.length, cover: b.cover || 0, part: b.part, words: lengthOf(b), open: b.pages.some(p => p.state === 'wait' || p.state === 'work'), wait: b.pages.filter(p => p.state === 'wait' || p.state === 'work').length, bad: b.pages.filter(p => p.state === 'error').length, held: resting() ? hold.why : '', ...standing(b) }));
       const id = rid(), b = books[id] = { id, title: '', voice: q.get('voice') || 'f', pages: [], next: 0, tail: '', segments: [], text: TEXT };
       await save(b);
       return view(b);
@@ -707,10 +727,11 @@ const LOCAL = (() => {
       case 'flush': await settle(b, true); return view(b);
       case 'title': b.title = o.body.trim().slice(0, 80) || b.title; await save(b); return view(b);
       case 'say': return narrated(b, +s[3], s[4], skip);
+      case 'queue': await halt(b, JSON.parse(o.body)); return view(b);
       case 'export':
         if (post && all[b.id]?.state !== 'voice') { if (b.tail) await settle(b, true); prepareAll(b, q.get('voice'), skip); }
         if (!post && all[b.id]?.state === 'error') { const x = all[b.id]; delete all[b.id]; return x; }
-        return all[b.id] ? { ...all[b.id] } : prepared(b, q.get('voice'), skip);
+        return all[b.id] ? { ...all[b.id], done: doneOf(all[b.id]), waiting: behind(b.id) } : prepared(b, q.get('voice'), skip);
       case 'remove':
         await cloud.removed?.(b.id);
         await forget(b);
@@ -741,7 +762,7 @@ const LOCAL = (() => {
     delete p.pdf; delete p.whole;
     if (p.state === 'ok') p.again = true; else Object.assign(p, { state: 'wait', error: null });
     await save(b);
-    if (!line.some(([, x]) => x === p)) queueRead(b, p);
+    queueRead(b, p);
     return view(b);
   }
   async function link(id, type) { const f = await got(id); if (!f) throw Error('הקובץ לא נמצא בטלפון'); return URL.createObjectURL(new Blob([f], { type })); }
@@ -757,7 +778,7 @@ const LOCAL = (() => {
     if (!r.ok) throw Error('Google לא מקבלת את המפתח הזה. ודא שהעתקת את כולו.');
   }
   return {
-    api, cloud, file: got, inside: { inksOf, parted, books, read, write, drop, keysOf, hash, speech, settle, rebuild, marked, goOn, forget, load, keep, PIECE }, pack, unpack, rid, note, notes, key, check, talk, audio: id => link(id, 'audio/wav'), cover: id => link(id + '_cover', 'image/jpeg'), photo,
+    api, cloud, file: got, inside: { inksOf, parted, queued, books, read, write, drop, keysOf, hash, speech, settle, rebuild, marked, goOn, forget, load, keep, PIECE }, pack, unpack, rid, note, notes, key, check, talk, audio: id => link(id, 'audio/wav'), cover: id => link(id + '_cover', 'image/jpeg'), photo,
     used: async () => (await navigator.storage?.estimate?.())?.usage || 0, test: { ends, samples, polish, pauses, hash, speech, split, clean, timing, pagesOf, settle, blocked, wav, write, books },
   };
 })();

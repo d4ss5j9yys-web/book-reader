@@ -67,7 +67,7 @@ const CHAPTERS = (() => {
       $('#chappages').hidden = !!key.of; $('#chapgo').hidden = true;
       const part = g.files.some(begun) && !editing ? read(g) : 0, more = !part || g.files.some(f => f.open) ? '' : g.files.every(done) ? ', נקרא' : ', עוד ' + lasts(left(g));
       const ready = prep(g.files), rings = [], text = b ? b.segments.length > 0 : g.files.some(f => f.words), draw = s => prepBox($('#chapprep'), s, text ? 'אפשר כבר להתחיל לקרוא. השאר מתווסף לבד.' : 'העמוד הראשון בזיהוי…'), tell = s => !text && s.wait !== ready.wait ? view(open) : draw(s);
-      draw(ready); if (editing) $('#chapprep').hidden = true; else if (ready.wait) rings.push({ ids: g.files.map(f => f.id), paint: tell }); watch(rings);
+      draw(ready); if (editing) $('#chapprep').hidden = true; else if (ready.going) rings.push({ ids: g.files.map(f => f.id), paint: tell }); watch(rings);
       $('#chapbar').hidden = !part; $('#chapbar').style.setProperty('--part', part);
       if (b) {
         const l = heads(b), i = +store('at-' + b.id) || 0, on = placed(b) ? l.findLastIndex(h => h.i <= i) : -1;
@@ -82,7 +82,7 @@ const CHAPTERS = (() => {
       if (last && !editing) goOn('המשך: ' + nameOf(last, f.indexOf(last)), at(last), () => openBook(last.id, 'reader', true));
       $('#chaplist').replaceChildren(...f.map((b, n) => editing ? editRow(g, b, n) : (() => {
         const r = row(done(b) ? '✓' : n + 1, nameOf(b, n), done(b) ? 'נקרא' : at(b), b === last, () => openBook(b.id, 'reader')), m = el('button', 'dots', '⋯'), s = prep([b]);
-        if (s.wait) { const i = r.querySelector('i'), t = r.querySelector('small'), paint = s => { ring(i, s.part, s.held); t.textContent = s.wait ? s.text + ' עמודים' : at(b); }; i.setAttribute('aria-hidden', 'true'); paint(s); rings.push({ ids: [b.id], paint }); }
+        if (s.going) { const i = el('button'), t = r.querySelector('small'), paint = s => { s.title = nameOf(b, n); ring(i, s); t.textContent = s.going ? (s.off ? 'מושהה, ' : s.later ? 'בתור, ' : '') + s.text + s.unit : at(b); }; r.querySelector('i').remove(); paint(s); r.prepend(i); rings.push({ ids: [b.id], paint }); }
         m.setAttribute('aria-label', 'העמודים של ' + nameOf(b, n)); m.onclick = () => openBook(b.id, 'pages'); r.append(m); return r;
       })()));
     } catch (e) { fail(e); }

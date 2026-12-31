@@ -77,9 +77,9 @@ const SYNC = (() => {
   const FIELDS = ['id', 'state', 'text', 'source', 'error', 'photo', 'pdf', 'n', 'pv', 'whole'], known = v => v !== undefined && v !== null && v !== false && v !== 0;
   const slim = p => Object.fromEntries(FIELDS.filter(f => known(p[f])).map(f => [f, f === 'state' && p[f] === 'work' ? 'wait' : p[f]]));
   const pageSig = p => hash(JSON.stringify(slim(p)));
-  const paper = b => ({ id: b.id, title: b.title || '', voice: b.voice, text: b.text || 1, cover: b.cover || 0, pages: b.pages.map(slim), ...(b.part ? { part: b.part } : {}), marks: [...b.marks || []].sort((x, y) => x.id < y.id ? -1 : 1) });
-  const sigOf = d => hash(JSON.stringify([d.title, d.text, d.cover, d.pages, d.marks, ...(d.part ? [d.part] : [])])), baseOf = d => ({ title: d.title, cover: d.cover, pages: Object.fromEntries(d.pages.map(p => [p.id, pageSig(p)])) });
-  const sigs = new WeakMap, sig = b => { const c = sigs.get(b); if (c && c.time === b.time && c.n === b.pages.length) return c.sig; const s = sigOf(paper(b)); sigs.set(b, { time: b.time, n: b.pages.length, sig: s }); return s; };
+  const paper = b => ({ id: b.id, title: b.title || '', voice: b.voice, text: b.text || 1, cover: b.cover || 0, pages: b.pages.map(slim), ...(b.part ? { part: b.part } : {}), ...(b.queue ? { queue: b.queue } : {}), marks: [...b.marks || []].sort((x, y) => x.id < y.id ? -1 : 1) });
+  const sigOf = d => hash(JSON.stringify([d.title, d.text, d.cover, d.pages, d.marks, ...(d.part ? [d.part] : []), ...(d.queue ? [d.queue] : [])])), baseOf = d => ({ title: d.title, cover: d.cover, pages: Object.fromEntries(d.pages.map(p => [p.id, pageSig(p)])) });
+  const sigs = new WeakMap, sig = b => { const c = sigs.get(b); if (c && c.time === b.time && c.n === b.pages.length && c.q === b.queue?.t) return c.sig; const s = sigOf(paper(b)); sigs.set(b, { time: b.time, n: b.pages.length, q: b.queue?.t, sig: s }); return s; };
   const rank = p => p.source === 'hand' ? 3 : p.state === 'ok' ? 2 : p.state === 'error' ? 1 : 0;
   // base: what both devices last agreed on. What only one of them changed since is taken from it.
   async function merge(d, base) {
@@ -99,6 +99,7 @@ const SYNC = (() => {
     b.pages = out;
     if (!base || d.title !== base.title) b.title = d.title || b.title;
     const part = L.parted(d.part); if (part && part.t > (b.part?.t || 0)) b.part = part;
+    const queue = L.queued(d.queue), said = queue && queue.t > (b.queue?.t || 0); if (said) { b.queue = queue; if (!queue.off) for (const p of b.pages) if (p.again || p.state === 'wait') p.far = now; }      // the device that said to go on is the one that reads
     if (base ? d.cover !== base.cover : d.cover && d.cover !== b.cover) { b.cover = d.cover; old.push(b.id + '_cover'); }
     b.text = Math.max(b.text || 1, d.text || 1);
     const marks = new Map((b.marks || []).map(m => [m.id, m])), was = JSON.stringify([...marks.values()]);
@@ -108,7 +109,7 @@ const SYNC = (() => {
     b.time = time; sigs.delete(b);
     await write('books', b.id, b);
     for (const k of old) await drop('files', k);
-    if (changed || was !== JSON.stringify(b.marks) || old.length) redraw.add(b.id); else titles = true;
+    if (changed || said || was !== JSON.stringify(b.marks) || old.length) redraw.add(b.id); else titles = true;
   }
   const redraw = new Set; let titles = false;
 
@@ -222,7 +223,7 @@ const SYNC = (() => {
     }
   }
   async function files() {
-    const order = Object.values(books).filter(b => b.pages.length).sort((x, y) => (y.id === book?.id) - (x.id === book?.id) || placeOf(y.id).t - placeOf(x.id).t || y.time - x.time), jobs = [];
+    const order = Object.values(books).filter(b => b.pages.length).sort((x, y) => (y.id === book?.id) - (x.id === book?.id) || !!x.queue?.off - !!y.queue?.off || placeOf(y.id).t - placeOf(x.id).t || y.time - x.time), jobs = [];
     for (const sounds of S.sound ? [false, true] : [false]) for (const b of order) for (const f of await plan(b, sounds)) jobs.push([b, f]);
     let n = 0, more = false, error;
     status(jobs.length ? 'מסנכרן' : '', jobs.length);
@@ -267,7 +268,7 @@ const SYNC = (() => {
     } finally { running = false; }
   }
   const soon = (ms = 4000) => { clearTimeout(timer); timer = setTimeout(run, ms); };
-  Object.assign(LOCAL.cloud, { touch: () => S && soon(), spoken: () => S && S.sound && soon(8000), file, sound, removed: async id => { if (S) { S.dead.push(id); S.docs[id] = { gone: true }; await persist(); soon(500); } } });
+  Object.assign(LOCAL.cloud, { on: () => !!S, touch: () => S && soon(), spoken: () => S && S.sound && soon(8000), file, sound, removed: async id => { if (S) { S.dead.push(id); S.docs[id] = { gone: true }; await persist(); soon(500); } } });
   addEventListener('online', () => soon(500));
   document.addEventListener('visibilitychange', () => { if (document.hidden) movedNow(); else soon(300); });
   $('#a').addEventListener('pause', () => setTimeout(() => want || movedNow(), 1500));
