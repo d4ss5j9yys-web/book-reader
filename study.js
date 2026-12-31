@@ -82,7 +82,7 @@
     $('#outs').hidden = !l.length;
     if (now === listed && !force || box.contains(document.activeElement) && document.activeElement.tagName === 'TEXTAREA') return;                                        // never redrawn under the typing hand
     listed = now;
-    if (!l.length) { box.replaceChildren(el('p', 'note', 'עוד אין הערות. כתוב כאן נקודה, או הפעל את העט למעלה וגע במשפט כדי לסמן אותו. ב-Apple Pencil אפשר לסמן ישר, בגרירה על המילים.')); return; }
+    if (!l.length) { box.replaceChildren(el('p', 'note', 'עוד אין הערות. כתוב כאן נקודה, או העבר את ה-Apple Pencil על מילים כדי לסמן אותן. בלי עט: לחץ על סמל העט למעלה וגרור באצבע.')); return; }
     box.replaceChildren(...l.map(m => {
       const d = el('div', 'mk ' + (m.n ? m.color || 'y' : '')), t = el('textarea'), end = el('div', 'end'), go = el('button', '', `עמוד ${m.page}`), del = el('button', '', 'מחק'), i = spot.get(m.id), id = book.id;
       d.dataset.id = m.id;
@@ -90,7 +90,7 @@
       t.value = m.note; t.rows = 1; t.dir = 'auto'; t.placeholder = m.n ? 'הערה…' : 'נקודה'; t.setAttribute('aria-label', m.n ? 'הערה על הקטע' : 'נקודה');
       t.oninput = () => { grow(t); const x = { ...(drafts.get(m.id) || marks().find(y => y.id === m.id) || m), note: t.value }; drafts.set(m.id, x); clearTimeout(timers.get(m.id)); timers.set(m.id, setTimeout(keep, 500, id, x)); paint(); };
       go.onclick = () => jump(spot.get(m.id)); go.disabled = i < 0; if (i < 0) go.textContent += ' · הטקסט השתנה';
-      sureTap(del, 'למחוק?', async () => { clearTimeout(timers.get(m.id)); timers.delete(m.id); put({ ...m, gone: true }); });
+      sureTap(del, 'למחוק?', async () => { clearTimeout(timers.get(m.id)); timers.delete(m.id); change([{ ...(marks().find(x => x.id === m.id) || m), gone: true }]); });
       end.append(go, del); d.append(t, end); return d;
     }));
     for (const t of box.querySelectorAll('textarea')) grow(t);
@@ -102,52 +102,109 @@
   $('#point').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); point(); } };
 
   // ---------- marking ----------
-  let marking = false, pick = null, drag = null, swallow = false;
-  function choose(p) {
+  // The Pencil marks, always and at once, in the chosen colour. A finger scrolls and plays; it marks only where no Pencil was ever used, or by the setting.
+  let marking = false, pick = null, drag = null, swallow = false, penAt = 0, dismissed = false, pickT, ink = store('ink') || 'y';
+  const pencil = () => store('pencil') === '1', fingers = () => (store('fingermark') ?? (pencil() ? '0' : '1')) === '1';
+  const done = [];                                                               // what can be undone: for each step, the marks as they were before it
+  function change(list) { done.push(list.map(m => ({ id: m.id, was: marks().find(x => x.id === m.id) }))); if (done.length > 50) done.shift(); for (const m of list) put(m); showTools(); }
+  function undo() { const l = done.pop(); choose(null); if (!l) return; for (const { id, was } of l.reverse()) { const now = marks().find(m => m.id === id); if (was) put({ ...was, note: now?.note || was.note }); else if (now) put({ ...now, gone: true }); } showTools(); say('בוטל', 1200); }
+  function choose(p, quiet) {                                                    // quiet: the words are already marked, only the buttons are offered for a moment
+    clearTimeout(pickT);
     for (const w of T.querySelectorAll('.pick')) w.classList.remove('pick');
     pick = p; $('#pick').hidden = !p; if (!p) return;
     $('#ret').hidden = true; $('#pickdel').hidden = !p.id;
-    for (let k = p.from; k <= p.to; k++) words[k]?.classList.add('pick');
+    if (quiet) pickT = setTimeout(() => choose(null), 5000); else for (let k = p.from; k <= p.to; k++) words[k]?.classList.add('pick');
   }
-  function mode(on) { marking = on; body.classList.toggle('marking', on); $('#marker').setAttribute('aria-pressed', on); choose(null); if (on) say('נגיעה במשפט מסמנת אותו. גרירה על מילים מסמנת קטע. לגלילה: גרור ליד המילים.', 5000); else if ($('#status').textContent.startsWith('נגיעה במשפט')) say(''); }
-  $('#marker').onclick = () => mode(!marking);
+  function showTools() {
+    for (const b of $('#pens').querySelectorAll('[data-ink]')) b.setAttribute('aria-pressed', b.dataset.ink === ink);
+    $('#undo').disabled = !done.length; $('#fingers').textContent = fingers() ? 'פועל' : 'כבוי'; $('#fingers').setAttribute('aria-pressed', fingers());
+  }
+  function mode(on) {
+    marking = on; body.classList.toggle('marking', on); $('#pens').hidden = !on; $('#marker').setAttribute('aria-pressed', on); choose(null);
+    if (!on && ink === 'x') ink = store('ink') || 'y';                           // an eraser is not left on where it cannot be seen
+    showTools();
+    if (on) say(fingers() ? 'גרירה על מילים מסמנת אותן. נגיעה במשפט בוחרת אותו. לגלילה: גרור ליד המילים.' : 'העט מסמן. האצבע גוללת ומפעילה הקראה.', 4000); else if (/^(גרירה על מילים|העט מסמן)/.test($('#status').textContent)) say('');
+  }
+  $('#marker').onclick = () => { dismissed = marking; mode(!marking); };
+  $('#pens').onclick = e => { const i = e.target.closest('[data-ink]')?.dataset.ink; if (i) { ink = i; if (i !== 'x') store('ink', i); choose(null); showTools(); } };
+  $('#undo').onclick = undo;
+  $('#fingers').onclick = () => { store('fingermark', fingers() ? '0' : '1'); showTools(); };
   const sentence = i => { let from = i, to = i; const s = words[i].s; while (words[from - 1]?.s === s) from--; while (words[to + 1]?.s === s) to++; return { from, to }; };
   function wordAt(x, y) { for (const dy of [0, -12, 12]) for (const dx of [0, 8, -8, 24, -24]) { const i = document.elementFromPoint(x + dx, y + dy)?.i; if (i !== undefined) return i; } }
-  const mine = (pen, target) => tablet.matches && !focused() && (pen || marking && target?.i !== undefined);
-  // The finger marks only in marking mode and only from a word, so beside the words it still scrolls. The Pencil always marks.
-  T.addEventListener('touchstart', e => { const t = e.touches[0]; if (e.touches.length === 1 && e.cancelable && mine(t.touchType === 'stylus', e.target)) e.preventDefault(); }, { passive: false });
+  const mine = (pen, target) => tablet.matches && (pen || marking && !focused() && fingers() && target?.i !== undefined);
+  const palm = () => drag?.pen || Date.now() - penAt < 350;                      // a hand resting on the glass while the Pencil writes
+  T.addEventListener('touchstart', e => {
+    if (!e.cancelable) return;
+    for (const t of e.changedTouches) { const pen = t.touchType === 'stylus'; if (pen ? mine(true) : tablet.matches && drag?.pen || e.touches.length === 1 && mine(false, e.target)) return e.preventDefault(); }
+  }, { passive: false });
   T.addEventListener('pointerdown', e => {
     const pen = e.pointerType === 'pen';
-    if (!e.isPrimary || e.button || !mine(pen, e.target)) return;
+    if (pen && tablet.matches) {
+      penAt = Date.now(); hover();
+      if (!pencil()) { store('pencil', 1); dismissed = false; showTools(); }
+      if (!marking && !dismissed && !focused()) mode(true);
+    } else if (e.pointerType === 'touch' && tablet.matches && palm()) { e.stopPropagation(); swallow = true; setTimeout(() => swallow = false, 700); return; }
+    if (!e.isPrimary || e.button || drag || !mine(pen, e.target)) return;
     const i = e.target.i ?? wordAt(e.clientX, e.clientY);
-    if (i === undefined) return;
-    e.stopPropagation(); drag = { from: i, to: i, moved: false, pen, id: e.pointerId, x: e.clientX, y: e.clientY }; requestAnimationFrame(pull);
+    e.stopPropagation(); clearTimeout(pickT);
+    drag = { from: i, to: i, moved: false, pen, id: e.pointerId, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY }; requestAnimationFrame(pull);
   }, true);
-  function reach() { const i = wordAt(drag.x, drag.y); if (i === undefined || i === drag.to) return; if (!drag.moved) { drag.moved = true; stopFollow(); } drag.to = i; choose({ from: Math.min(drag.from, i), to: Math.max(drag.from, i) }); $('#pick').hidden = true; }
-  const stopFollow = () => { if (want) { turn++; stop(); } };                    // the page must not move under the hand
-  function pull() { if (!drag) return; const d = drag.y > innerHeight - 130 ? 7 : drag.y < 90 ? -7 : 0; if (d && drag.moved) { scrollBy(0, d); reach(); } requestAnimationFrame(pull); }
-  addEventListener('pointermove', e => { if (drag?.id === e.pointerId) { drag.x = e.clientX; drag.y = e.clientY; reach(); } });
-  addEventListener('pointercancel', e => { if (drag?.id === e.pointerId) { drag = null; choose(null); } });
+  study.busy = () => !!drag;                                                     // the reading goes on, but the page does not move under the hand
+  function reach() {
+    const i = wordAt(drag.x, drag.y);
+    if (i === undefined || i === drag.to && (drag.moved || Math.hypot(drag.x - drag.x0, drag.y - drag.y0) < 12)) return;
+    drag.moved = true; drag.from ??= i; drag.to = i; T.dataset.ink = ink;
+    choose({ from: Math.min(drag.from, i), to: Math.max(drag.from, i) }); $('#pick').hidden = true;
+  }
+  function pull() { if (!drag) return; const f = $('#frame').getBoundingClientRect(), d = drag.y > f.bottom - 6 ? 7 : drag.y < f.top + 6 ? -7 : 0; if (d && drag.moved) { scrollBy(0, d); reach(); } requestAnimationFrame(pull); }
+  addEventListener('pointermove', e => { if (e.pointerType === 'pen') { if (e.buttons || drag) penAt = Date.now(); else if (tablet.matches) hover(e.target.i); } if (drag?.id === e.pointerId) { drag.x = e.clientX; drag.y = e.clientY; reach(); } });
+  let over = null;
+  function hover(i) { const w = i === undefined ? null : words[i]; if (w === over) return; over?.classList.remove('hov'); (over = w)?.classList.add('hov'); }      // the newer Pencils show where they will touch
+  document.documentElement.addEventListener('pointerleave', () => hover());
+  addEventListener('pointercancel', e => { if (drag?.id === e.pointerId) { drag = null; delete T.dataset.ink; choose(null); } });
   addEventListener('pointerup', e => {
     if (drag?.id !== e.pointerId) return;
-    const d = drag, i = d.from; drag = null; swallow = true; setTimeout(() => swallow = false, 60);
-    if (d.moved) return choose(pick);
-    if (!marking) return void playFrom(i);
+    const d = drag, i = d.from; drag = null; delete T.dataset.ink; swallow = true; setTimeout(() => swallow = false, 60); if (d.pen) penAt = Date.now();
+    if (d.moved) { const { from, to } = pick; choose(null); if (ink === 'x') return erase(from, to); const m = stroke(from, to); return focused() ? undefined : choose({ from: m.at, to: m.at + m.n - 1, id: m.id }, true); }
+    if (focused()) return;
+    if (i === undefined) return choose(null);
     const m = marks().filter(m => m.n && spot.get(m.id) <= i && i < spot.get(m.id) + m.n).at(-1);
+    if (ink === 'x') return m && erase(spot.get(m.id), spot.get(m.id) + m.n - 1, m.id);
     if (m) choose({ from: spot.get(m.id), to: spot.get(m.id) + m.n - 1, id: m.id });
     else if (pick && !pick.id) choose({ from: Math.min(pick.from, i), to: Math.max(pick.to, i) });      // a second tap stretches the selection up to there
     else choose(sentence(i));
   });
-  $('#reader').addEventListener('click', e => { if (swallow && T.contains(e.target)) { swallow = false; e.stopPropagation(); e.preventDefault(); } else if (marking && $('#page').contains(e.target) && e.target.i === undefined) choose(null); }, true);
+  $('#reader').addEventListener('click', e => { if (swallow && $('#page').contains(e.target)) { swallow = false; e.stopPropagation(); e.preventDefault(); } else if (pick && $('#page').contains(e.target) && (e.target.i === undefined || !fingers())) choose(null); }, true);
+  const cut = (m, from, to) => ({ ...m, at: from, n: to - from + 1, text: quote(from, to - from + 1), page: pageAt(from) });
+  const ends = m => [spot.get(m.id), spot.get(m.id) + m.n - 1];
+  // A stroke that touches a mark of the same colour makes it longer; notes are kept.
+  function stroke(from, to) {
+    const near = marks().filter(m => m.n && spot.get(m.id) >= 0 && m.color === ink && ends(m)[0] <= to && ends(m)[1] >= from), first = near.find(m => m.note.trim()) || near[0];
+    if (!first) { const m = make(from, to - from + 1, ink); change([m]); return m; }
+    const m = { ...cut(first, Math.min(from, ...near.map(m => ends(m)[0])), Math.max(to, ...near.map(m => ends(m)[1]))), note: near.map(m => m.note.trim()).filter(Boolean).join('\n') };
+    change([...near.filter(x => x !== first).map(x => ({ ...x, gone: true })), m]); return m;
+  }
+  // The eraser removes the marking only where it passes. A mark with a note does not vanish in one stroke.
+  function erase(from, to, only) {
+    const l = []; let kept = false;
+    for (const m of marks()) {
+      if (!m.n || spot.get(m.id) < 0 || only && m.id !== only) continue;
+      const [a, z] = ends(m); if (z < from || a > to) continue;
+      if (a < from) { l.push(cut(m, a, from - 1)); if (z > to) l.push({ ...make(to + 1, z - to, m.color) }); } else if (z > to) l.push(cut(m, to + 1, z)); else if (m.note.trim()) kept = true; else l.push({ ...m, gone: true });
+    }
+    if (l.length) change(l);
+    if (kept) say('לסימון הזה יש הערה, ולכן הוא נשאר. אפשר למחוק אותו ברשימת ההערות.', 5000);
+  }
   function mark(color) {
-    const old = pick.id && marks().find(m => m.id === pick.id), m = old ? { ...old, color: color || old.color } : make(pick.from, pick.to - pick.from + 1, color || 'y');
-    choose(null); put(m); return m;
+    const old = pick.id && marks().find(m => m.id === pick.id), m = old ? { ...old, color: color || old.color } : make(pick.from, pick.to - pick.from + 1, color || (ink === 'x' ? 'y' : ink));
+    choose(null); if (!old || m.color !== old.color) change([m]); return m;
   }
   $('#pick').onclick = e => { const c = e.target.closest('[data-c]')?.dataset.c; if (c && pick) mark(c); };
   $('#picknote').onclick = () => pick && write(mark().id);
   $('#pickplay').onclick = () => { const i = pick?.from; choose(null); if (i !== undefined) playFrom(i); };
   $('#pickx').onclick = () => choose(null);
-  $('#pickdel').onclick = () => { const m = marks().find(m => m.id === pick?.id); choose(null); if (m) { put({ ...m, gone: true }); say('הסימון נמחק', 3000); } };
+  $('#pickdel').onclick = () => { const m = marks().find(m => m.id === pick?.id); choose(null); if (m) change([{ ...m, gone: true }]); };
+  showTools();
 
   // ---------- contents and search ----------
   const heads = () => [...T.querySelectorAll('.head')].map(p => ({ i: p.firstElementChild?.i, t: bare(p.textContent.trim()) })).filter(h => h.i !== undefined);
@@ -261,6 +318,7 @@
   // ---------- keyboard ----------
   addEventListener('keydown', e => {
     if (!reading() || !tablet.matches || document.querySelector('dialog[open]')) return;
+    if ((e.metaKey || e.ctrlKey) && e.code === 'KeyZ' && !e.shiftKey && !/INPUT|TEXTAREA/.test(e.target.tagName)) { e.preventDefault(); undo(); return; }
     if ((e.metaKey || e.ctrlKey) && e.code === 'KeyF' && !focused()) { e.preventDefault(); pane(true, 'find'); $('#findin').focus(); $('#findin').select(); return; }
     if (e.key === 'Escape') { if (/INPUT|TEXTAREA/.test(e.target.tagName)) e.target.blur(); else if (pick) choose(null); else if (marking) mode(false); return; }
     if (e.metaKey || e.ctrlKey || e.altKey || /INPUT|TEXTAREA/.test(e.target.tagName) || !words.length) return;
@@ -280,6 +338,6 @@
     list();
     if (tab === 'src') source();
   };
-  study.leave = () => { flush(); if (pick || marking) mode(false); $('#ret').hidden = $('#goon').hidden = true; own = null; seen = ''; shownBook = ''; painted = ''; listed = ''; $('#findin').value = ''; $('#hits').replaceChildren(); $('#findn').textContent = ''; $('#marks').replaceChildren(); $('#toc').replaceChildren(); $('#srcbox').replaceChildren(); if (!wide.matches) pane(false); };
+  study.leave = () => { flush(); if (pick || marking) mode(false); done.length = 0; dismissed = false; hover(); $('#ret').hidden = $('#goon').hidden = true; own = null; seen = ''; shownBook = ''; painted = ''; listed = ''; $('#findin').value = ''; $('#hits').replaceChildren(); $('#findn').textContent = ''; $('#marks').replaceChildren(); $('#toc').replaceChildren(); $('#srcbox').replaceChildren(); if (!wide.matches) pane(false); };
   const shown = show; show = v => { shown(v); if (v === 'reader' && book) requestAnimationFrame(() => { list(true); if (tab === 'toc' && paned()) contents(); source(); }); };
 })();
