@@ -23,6 +23,8 @@ const CHAPTERS = (() => {
   const read = g => { const n = g.files.reduce((s, b) => s + b.words, 0); return n ? g.files.reduce((s, b) => s + (placed(b) ? done(b) ? b.words : Math.min(b.words, +store('at-' + b.id) || 0) : 0), 0) / n : 0; };      // the part of a book of chapters that was read
   const done = b => b.words > 0 && +store('at-' + b.id) >= b.words - 12 && placed(b) > 0;
 
+  const left = g => g.files.reduce((s, b) => s + (done(b) ? 0 : wordsLeft(b)), 0);
+
   // Headings, with the number of the word where each begins. Two that follow each other ("Chapter 2", then its name) are one line.
   const known = new WeakMap;
   function heads(b) {
@@ -58,23 +60,39 @@ const CHAPTERS = (() => {
       if (!g) return home();
       const cover = g.files.find(f => f.cover);
       wear(key.of || key.id, cover); mini($('#chapdrawn'), key.of || key.id, cover); $('#chapcover').hidden = !cover; if (cover) coverOf(cover).then(u => mine === seq && ($('#chapcover').src = u), () => $('#chapcover').hidden = true);
-      $('#chaptitle').textContent = g.title; $('#chaptitle').hidden = editing; $('#chapname').hidden = !editing; $('#chapname').value = g.title;
+      $('#chaptitle').textContent = g.title; $('#chapters').classList.toggle('editing', editing); $('#chaptitle').hidden = editing; $('#chapname').hidden = !editing; $('#chapname').value = g.title;
       $('#chapedit').hidden = !key.of; $('#chapedit').textContent = editing ? 'סיום' : 'עריכה'; $('#chapedit').classList.toggle('main', editing); $('#chaptools').hidden = !editing; $('#chapcoverword').textContent = cover ? 'החלף כריכה' : 'הוסף כריכה';
       $('#chappages').hidden = !!key.of; $('#chapgo').hidden = true;
+      const part = g.files.some(begun) && !editing ? read(g) : 0, more = !part || g.files.some(f => f.open) ? '' : g.files.every(done) ? ', נקרא' : ', עוד ' + lasts(left(g));
+      $('#chapbar').hidden = !part; $('#chapbar').style.setProperty('--part', part);
       if (b) {
         const l = heads(b), i = +store('at-' + b.id) || 0, on = placed(b) ? l.findLastIndex(h => h.i <= i) : -1;
-        $('#chapsum').textContent = `${l.length} כותרות, ${b.pages.length} עמודים`;
-        if (placed(b)) goOn('המשך מהמקום שעצרת', at(g.one), () => openBook(b.id, 'reader', true));
+        $('#chapsum').textContent = `${l.length} פרקים, ${b.pages.length} עמודים${more}`;
+        goOn(...(placed(b) ? ['המשך מהמקום שעצרת', at(g.one)] : ['התחל להקשיב', l[0]?.t || '']), () => openBook(b.id, 'reader', true));
         $('#chaplist').replaceChildren(...l.map((h, n) => row(n + 1, h.t, 'עמוד ' + h.page + (n === on ? ' · אתה כאן' : ''), n === on, () => at_(b.id, h.i))));
         return;
       }
       const f = g.files, last = f.reduce((x, y) => placed(y) > (x ? placed(x) : 0) ? y : x, null);
-      $('#chapsum').textContent = editing ? 'שנה את שם הספר, את שמות הפרקים ואת הסדר.' : f.length === 1 ? 'פרק אחד' : `${f.length} פרקים`;
+      $('#chapsum').textContent = editing ? 'שנה את שם הספר, את שמות הפרקים ואת הסדר.' : f.length === 1 ? 'פרק אחד' : `${f.length} פרקים${more}`;
+      if (!last && !editing && f.length) goOn('התחל להקשיב', nameOf(f[0], 0), () => openBook(f[0].id, 'reader', true));
       if (last && !editing) goOn('המשך: ' + nameOf(last, f.indexOf(last)), at(last), () => openBook(last.id, 'reader', true));
       $('#chaplist').replaceChildren(...f.map((b, n) => editing ? editRow(g, b, n) : (() => {
         const r = row(done(b) ? '✓' : n + 1, nameOf(b, n), done(b) ? 'נקרא' : at(b), b === last, () => openBook(b.id, 'reader')), m = el('button', 'dots', '⋯');
         m.setAttribute('aria-label', 'העמודים של ' + nameOf(b, n)); m.onclick = () => openBook(b.id, 'pages'); r.append(m); return r;
       })()));
+    } catch (e) { fail(e); }
+  }
+  // The same list over the reading screen. The voice goes on until a chapter is chosen, and then from there.
+  async function jump() {
+    const w = where(), id = book?.id; if (!w) return;
+    try {
+      const l = heads(book), on = l.findLastIndex(h => h.i <= cur), inner = l.length > 1 ? l.map((h, n) => row(w.of ? '' : n + 1, h.t, 'עמוד ' + h.page, n === on, () => { $('#jump').close(); if (want) playFrom(h.i); else place(h.i, true); })) : [];
+      let rows = inner;
+      if (w.of) {
+        const f = find(await api('books'), w)?.files || []; if (book?.id !== id) return;
+        rows = f.flatMap((b, n) => { const now = b.id === id, r = row(done(b) && !now ? '✓' : n + 1, nameOf(b, n), done(b) && !now ? 'נקרא' : at(b), now && !inner.length, () => { $('#jump').close(); if (!now) openBook(b.id, 'reader', want); }); for (const x of now ? inner : []) x.classList.add('in'); return now ? [r, ...inner] : [r]; });
+      }
+      $('#jumplist').replaceChildren(...rows); $('#jump').showModal(); $('#jumplist [aria-current]')?.scrollIntoView({ block: 'center' });
     } catch (e) { fail(e); }
   }
   function editRow(g, b, n) {
@@ -143,5 +161,5 @@ const CHAPTERS = (() => {
   }
   // Something changed on another device while the shelf or a contents page is on the screen.
   const refresh = () => $('#chapters').hidden ? home() : view(open);
-  return { shelf, read, view, where, back, openAny, picked, bar, add: add_, join, next, tail, init, refresh, heads, get gathering() { return gathering; }, get busy() { return !!gathering || editing && !$('#chapters').hidden; }, get following() { return following; } };
+  return { shelf, read, left, done, jump, view, where, back, openAny, picked, bar, add: add_, join, next, tail, init, refresh, heads, get gathering() { return gathering; }, get busy() { return !!gathering || editing && !$('#chapters').hidden; }, get following() { return following; } };
 })();
