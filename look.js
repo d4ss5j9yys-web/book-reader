@@ -3,7 +3,7 @@
 const LOOK = (() => {
   const root = document.documentElement, night = matchMedia('(prefers-color-scheme:dark)');
   const get = k => { try { return localStorage.getItem(k); } catch { return null; } }, put = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
-  const FAMILY = { garden: ['גינה', 132, 1, 152, 1], paper: ['נייר', 82, 1.25, 45, 1.25], sea: ['ים', 235, .95, 245, 1.2], lavender: ['לבנדר', 305, .95, 300, 1.35], clean: ['נקי', 250, .12, 255, 1.6] };
+  const FAMILY = { garden: ['גינה', 132, 1, 152, 1], paper: ['נייר', 82, 1.25, 45, 1.25], sea: ['ים', 235, .95, 245, 1.2], clean: ['נקי', 250, .12, 255, 1.6], mono: ['שחור־לבן', 0, 0, 0, 0, -.25] };      // the last number, --al: how much stronger than usual the accent is, where it has no hue to stand out by
   const SETS = { look: Object.keys(FAMILY), mode: ['auto', 'light', 'dark'], tint: ['1', '0'], face: ['david', 'heebo'], lead: ['normal', 'tight', 'wide'] };      // the first is the default
   const LEAD = { tight: 1.55, normal: 1.78, wide: 2.1 };
   const value = k => { const v = get(k); return SETS[k].includes(v) ? v : SETS[k][0]; };
@@ -12,7 +12,7 @@ const LOOK = (() => {
   const dark = () => value('mode') === 'dark' || value('mode') === 'auto' && night.matches;
   function draw() {
     const c = value('tint') === '1' && coat || FAMILY[value('look')].slice(1), s = root.style;
-    ['--h', '--k', '--ah', '--ak'].forEach((n, i) => s.setProperty(n, c[i]));
+    ['--h', '--k', '--ah', '--ak', '--al'].forEach((n, i) => s.setProperty(n, c[i] ?? 0));
     root.toggleAttribute('data-dark', dark());
     s.setProperty('--lead', LEAD[value('lead')]);
     if (value('face') === 'heebo') s.setProperty('--book', 'Heebo,"Arial Hebrew",system-ui,sans-serif'); else s.removeProperty('--book');
