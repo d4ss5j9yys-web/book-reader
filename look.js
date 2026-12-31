@@ -5,6 +5,7 @@ const LOOK = (() => {
   const get = k => { try { return localStorage.getItem(k); } catch { return null; } }, put = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
   const FAMILY = { garden: ['גינה', 132, 1, 152, 1], paper: ['נייר', 82, 1.25, 45, 1.25], sea: ['ים', 235, .95, 245, 1.2], clean: ['נקי', 250, .12, 255, 1.6], mono: ['שחור־לבן', 0, 0, 0, 0, -.25] };      // the last number, --al: how much stronger than usual the accent is, where it has no hue to stand out by
   const SETS = { look: Object.keys(FAMILY), mode: ['auto', 'light', 'dark'], tint: ['1', '0'], face: ['david', 'heebo'], lead: ['normal', 'tight', 'wide'] };      // the first is the default
+  const NAMES = ['--h', '--k', '--ah', '--ak', '--al'];
   const LEAD = { tight: 1.55, normal: 1.78, wide: 2.1 };
   const value = k => { const v = get(k); return SETS[k].includes(v) ? v : SETS[k][0]; };
   let coat = null, turn = 0, worn = '';                                          // coat: the colours of the open book
@@ -12,7 +13,7 @@ const LOOK = (() => {
   const dark = () => value('mode') === 'dark' || value('mode') === 'auto' && night.matches;
   function draw() {
     const c = value('tint') === '1' && coat || FAMILY[value('look')].slice(1), s = root.style;
-    ['--h', '--k', '--ah', '--ak', '--al'].forEach((n, i) => s.setProperty(n, c[i] ?? 0));
+    NAMES.forEach((n, i) => s.setProperty(n, c[i] ?? 0));
     root.toggleAttribute('data-dark', dark());
     s.setProperty('--lead', LEAD[value('lead')]);
     if (value('face') === 'heebo') s.setProperty('--book', 'Heebo,"Arial Hebrew",system-ui,sans-serif'); else s.removeProperty('--book');
@@ -57,8 +58,14 @@ const LOOK = (() => {
     if (me !== turn) return;
     coat = c || mix([hex(drawn.bg, 80), hex(drawn.z, 20)]); draw();
   }
+  // The colours of another book, for one element that carries the class .wear, while the screen itself keeps its own.
+  async function lend(e, drawn, pic) {
+    let c = null; const me = e.lent = {};
+    if (value('tint') === '1') { c = mix([hex(drawn.bg, 80), hex(drawn.z, 20)]); if (pic) try { c = await ofPicture(await pic); } catch {} }
+    if (e.lent === me) NAMES.forEach((n, i) => c ? e.style.setProperty(n, c[i] ?? 0) : e.style.removeProperty(n));
+  }
   function off() { turn++; worn = ''; if (coat) { coat = null; draw(); } }
 
   night.addEventListener('change', draw); draw();
-  return { FAMILY, SETS, value, set, wear, off, dark, mix, get dressed() { return !!coat && value('tint') === '1'; } };
+  return { FAMILY, SETS, value, set, wear, lend, off, dark, mix, get dressed() { return !!coat && value('tint') === '1'; } };
 })();

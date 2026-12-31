@@ -20,6 +20,7 @@ const CHAPTERS = (() => {
   const nameOf = (b, i) => b.title === 'ספר חדש' ? `פרק ${i + 1}` : b.title;
   const save = (of, name, files) => post('group', JSON.stringify({ of, name, ids: files.map(b => b.id || b) }));
   const placed = b => +store('placed-' + b.id) || (store('pg-' + b.id) ? 1 : 0);
+  const read = g => { const n = g.files.reduce((s, b) => s + b.words, 0); return n ? g.files.reduce((s, b) => s + (placed(b) ? done(b) ? b.words : Math.min(b.words, +store('at-' + b.id) || 0) : 0), 0) / n : 0; };      // the part of a book of chapters that was read
   const done = b => b.words > 0 && +store('at-' + b.id) >= b.words - 12 && placed(b) > 0;
 
   // Headings, with the number of the word where each begins. Two that follow each other ("Chapter 2", then its name) are one line.
@@ -56,7 +57,7 @@ const CHAPTERS = (() => {
       if (mine !== seq || $('#chapters').hidden) return;
       if (!g) return home();
       const cover = g.files.find(f => f.cover);
-      wear(key.of || key.id, cover); $('#chapcover').hidden = !cover; if (cover) coverOf(cover).then(u => mine === seq && ($('#chapcover').src = u), () => $('#chapcover').hidden = true);
+      wear(key.of || key.id, cover); mini($('#chapdrawn'), key.of || key.id, cover); $('#chapcover').hidden = !cover; if (cover) coverOf(cover).then(u => mine === seq && ($('#chapcover').src = u), () => $('#chapcover').hidden = true);
       $('#chaptitle').textContent = g.title; $('#chaptitle').hidden = editing; $('#chapname').hidden = !editing; $('#chapname').value = g.title;
       $('#chapedit').hidden = !key.of; $('#chapedit').textContent = editing ? 'סיום' : 'עריכה'; $('#chapedit').classList.toggle('main', editing); $('#chaptools').hidden = !editing; $('#chapcoverword').textContent = cover ? 'החלף כריכה' : 'הוסף כריכה';
       $('#chappages').hidden = !!key.of; $('#chapgo').hidden = true;
@@ -142,5 +143,5 @@ const CHAPTERS = (() => {
   }
   // Something changed on another device while the shelf or a contents page is on the screen.
   const refresh = () => $('#chapters').hidden ? home() : view(open);
-  return { shelf, view, where, back, openAny, picked, bar, add: add_, join, next, tail, init, refresh, heads, get gathering() { return gathering; }, get busy() { return !!gathering || editing && !$('#chapters').hidden; }, get following() { return following; } };
+  return { shelf, read, view, where, back, openAny, picked, bar, add: add_, join, next, tail, init, refresh, heads, get gathering() { return gathering; }, get busy() { return !!gathering || editing && !$('#chapters').hidden; }, get following() { return following; } };
 })();
