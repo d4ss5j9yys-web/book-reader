@@ -159,6 +159,10 @@ const LOCAL = (() => {
 
   // ---------- Google ----------
   const key = v => { if (v === undefined) return localStorage.getItem('key') || ''; localStorage.setItem('key', v); hold = null; pump(); };
+  // Earlier versions took a fallen connection for a used-up quota, and kept that through an update. Forgotten once.
+  if (localStorage.getItem('blocks') !== '2') { localStorage.removeItem('blocked'); localStorage.setItem('blocks', '2'); }
+  // The free quota is renewed at midnight in California: no model is set aside past that.
+  const renewal = () => { const [h, m] = new Date().toLocaleTimeString('en-GB', { timeZone: 'America/Los_Angeles', hour: '2-digit', minute: '2-digit' }).split(':'); return ((24 - h % 24) * 60 - m + 1) * 6e4; };
   const blocked = JSON.parse(localStorage.getItem('blocked') || '{}'), free = m => (blocked[m] || 0) < Date.now();
   const block = (m, ms) => { blocked[m] = Date.now() + ms; localStorage.setItem('blocked', JSON.stringify(blocked)); };
   const BUSY = 'Google עמוס כרגע. נסה שוב בעוד דקה.', NOKEY = 'חסר מפתח של Google. הדבק אותו במסך הראשי.', NOQUOTA = 'המכסה היומית החינמית נגמרה. היא מתחדשת בסביבות 10:00 בבוקר.', NONET = 'אין חיבור לאינטרנט', CUT = 'החיבור ל-Google נקטע. נסה שוב בעוד רגע.';
@@ -175,7 +179,7 @@ const LOCAL = (() => {
       throw Error('empty answer');
     }
     if (r.status === 400 && /api key/i.test(d.error?.message)) throw oops('המפתח של Google לא תקין. החלף אותו בהגדרות.', { fatal: 1 });
-    if (r.status === 429) block(m, /per ?day/i.test(JSON.stringify(d)) ? 3 * 36e5 : 6e4);
+    if (r.status === 429) block(m, /per ?day/i.test(JSON.stringify(d)) ? Math.min(3 * 36e5, renewal()) : 6e4);
     else if (r.status === 404) block(m, 864e5);
     else if (r.status >= 500) block(m, 6e4);
     throw Error(`${r.status}`);
@@ -555,7 +559,7 @@ const LOCAL = (() => {
         await new Promise(r => setTimeout(r, 1000 + 2000 * k));
       }
     }
-    if (best.same < .85) { if (error?.dropped) throw error; if (error) block(LIVE, 6e5); throw error ? oops(NOQUOTA, { quota: 1 }) : Error('ההקראה יצאה משובשת. נסה שוב.'); }
+    if (best.same < .85) { if (error?.dropped) throw error; if (error?.full) { block(LIVE, Math.min(6e5, renewal())); throw oops(NOQUOTA, { quota: 1 }); } throw error ? oops(BUSY, { dropped: 1 }) : Error('ההקראה יצאה משובשת. נסה שוב.'); }
     return best.chunks;
   }
   async function liveAudio(text, voice, of) {
