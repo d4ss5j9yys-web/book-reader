@@ -288,6 +288,7 @@ dialog{margin:auto;border-radius:26px}
  <h3 class="cap">האפליקציה</h3>
  <div class="card"><div class="set keys"><span id="fingername">סימון באצבע<small>כבוי: האצבע רק גוללת ומפעילה הקראה, והסימון רק ב-Apple Pencil.</small></span><button id="fingers" role="switch" aria-labelledby="fingername"></button></div>
   <button class="cloudopen item"><svg width="24" height="24"><use href="#i-sync"/></svg>סנכרון בין המכשירים</button>
+  <div class="set" id="stillrow"><span id="stillname">להמשיך להכין כשהמסך נעול<small>משמיע צליל שלא שומעים, ולכן עוצר מוזיקה מאפליקציות אחרות בזמן ההכנה.</small></span><button id="still" role="switch" aria-labelledby="stillname"></button></div>
   <div class="set"><span>מפתח Google: <span id="keystate"></span></span><button id="keychange">החלף</button></div>
   <div class="set"><span>עדכון האפליקציה<small id="newerstate" role="status">האפליקציה מתעדכנת לבד.</small></span><button id="renew">בדוק עכשיו</button></div>
   <div class="set"><span>דוח תקלות<small>רשימת פעולות אחרונות, בלי טקסט מהספרים ובלי המפתח.</small></span><button id="report">העתק</button></div></div>
@@ -432,7 +433,7 @@ function prepBox(box,s,note){if(!box.firstChild){box.innerHTML='<button></button
  ring(box.firstChild,s);box.querySelector('span b').textContent=s.text+s.unit+s.more;box.querySelector('small').textContent=s.off?'ההכנה מושהית. לחיצה על העיגול ממשיכה.':s.held||(s.later?'ממתין בתור. כדי להקדים אותו, השהה במדף את הספר שלפניו.':s.wait?note:'מקליט להאזנה בלי אינטרנט. לחיצה על העיגול משהה.');box.hidden=!s.going}
 // On the shelf and in the contents only the rings are painted again; when a book is ready, the screen is drawn anew.
 let liveT,live=[];async function paintAll(){const l=live,now=await api('books');if(live!==l||book)return;let over=false;for(const x of l){const s=prep(now.filter(b=>x.ids.includes(b.id)));x.paint(s);over||=!s.going}if(over&&!managing&&!CHAPTERS.busy&&!document.querySelector('dialog[open]'))await CHAPTERS.refresh()}
-function watch(l){live=l;clearTimeout(liveT);if(l.length)liveT=setTimeout(async()=>{try{await paintAll()}catch{}if(live===l&&!book)watch(l)},1500)}
+function watch(l){live=l;clearTimeout(liveT);if(l.length)liveT=setTimeout(async()=>{try{document.hidden||await paintAll()}catch{}if(live===l&&!book)watch(l)},1500)}
 let pollT;function poll(){clearTimeout(pollT);if(book&&(busy(book)||book.rec||sending))pollT=setTimeout(async()=>{const id=book&&book.id;try{const b=await api('book/'+id);if(book&&book.id===id)update(b)}catch{}poll()},900)}
 // Segments are append-only, so new pages join the end and nothing the reader sees moves.
 function update(b){if(!book||b.id!==book.id)return;if((b.rev||0)!==(book.rev||0)&&words.length)return redo(b);const was=book;book=b;if(was!==b&&!sending&&!want&&prep([was]).wait&&!prep([b]).wait){const s=prep([b]);say(s.bad?`הזיהוי הסתיים. ${s.bad===1?'עמוד אחד דורש':s.bad+' עמודים דורשים'} תיקון.`:s.n===1?'העמוד מוכן לקריאה':'כל העמודים מוכנים לקריאה',5000)}if(was===b||was.cover!==b.cover||was.part?.of!==b.part?.of)dress(b);$('#rtitle').textContent=b.title;$('.tail')?.remove();$('#text .next')?.remove();
@@ -488,6 +489,9 @@ addEventListener('drop',e=>{e.preventDefault();document.body.classList.remove('d
 // ----- voice -----
 const kind=()=>voice+(cite?'c':'');
 function get(c){const k=c+kind(),id=book.id;if(!segs[k]){const v=voice,ci=cite?1:0,p=segs[k]=(async()=>{const m=await api(`book/${id}/say/${c}/${v}?cite=${ci}`);m.url=await LOCAL.audio(m.file);return m})();p.catch(()=>{if(segs[k]===p)delete segs[k]})}return segs[k]}
+// While listening, the next parts are made ahead, one after the other, so that a few minutes without reception are not heard.
+let ahead=0;async function reach(c){const me=++ahead,id=book.id,n=book.segments.length,q=`${voice}?cite=${cite?1:0}`;for(let x=c+1;x<=c+3&&x<n;x++)for(let t=0;t<8;t++){if(me!==ahead||!want||book?.id!==id)return;try{await api(`book/${id}/say/${x}/${q}`);break}catch(e){if(spent(e))return;await new Promise(r=>setTimeout(r,15000))}}}
+const spent=e=>e.fatal||/המכסה/.test(e.message);          // waiting will not help
 function prepare(c){if(!book)return;for(const x of [c,c+1])if(x>=0&&x<book.segments.length)get(x).catch(()=>{})}
 // The strip lies under the lines of the sentence being read.
 function ruler(){const w=words[cur],s=$('#strip');if(!w||$('#reader').hidden)return;let i=cur,j=cur;while(i>0&&words[i-1].s===w.s)i--;while(j+1<words.length&&words[j+1].s===w.s)j++;
@@ -495,29 +499,41 @@ function ruler(){const w=words[cur],s=$('#strip');if(!w||$('#reader').hidden)ret
 addEventListener('resize',ruler);document.fonts?.ready.then(ruler);
 function place(i,jump){const w=words[i];if(!w||(i===cur&&w.classList.contains('on')&&!jump))return;const o=words[cur],moved=!o||o.s!==w.s||jump||$('#strip').hidden;o&&o.classList.remove('on');
  if(!o||o.s!==w.s||jump||!w.classList.contains('near')){document.querySelectorAll('.near').forEach(e=>e.classList.remove('near'));for(let k=i;k>=0&&words[k].s===w.s;k--)words[k].classList.add('near');for(let k=i;k<words.length&&words[k].s===w.s;k++)words[k].classList.add('near')}
- cur=i;w.classList.add('on');if(store('at-'+book.id)!==String(i)){store('placed-'+book.id,Date.now());study.moved?.()}store('at-'+book.id,i);store('pg-'+book.id,book.segments[w.c]?.page||1);if($('#reader').hidden)return;whereAmI();if(moved)ruler();if(study.busy?.())return;
+ cur=i;w.classList.add('on');if(store('at-'+book.id)!==String(i)){store('placed-'+book.id,Date.now());study.moved?.()}store('at-'+book.id,i);store('pg-'+book.id,book.segments[w.c]?.page||1);if(document.hidden){unseen=true;return}if($('#reader').hidden)return;whereAmI();if(moved)ruler();if(study.busy?.())return;
  const y=w.getBoundingClientRect().top;if(jump||y<innerHeight*.17||y>innerHeight*.52)scrollTo({top:scrollY+y-innerHeight*.3,behavior:jump?'auto':'smooth'})}
 // How far along: the page, and the time that is left at this speed (130 words a minute at 1.0).
 function whereAmI(){if(!book||!words.length)return;const n=book.pages.length,s=prep([book]),p=Math.min(n,book.segments[words[cur]?.c]?.page||1),left=s.wait?'מוכנים '+(n-s.wait-s.bad):busy(book)?'':'עוד '+lasts(words.length-1-cur),t=sleepy?sleepWord():[n>1?`עמוד ${p}/${n}`:'',left].filter(Boolean).join(', ');if($('#rwhere').textContent!==t)$('#rwhere').textContent=t;$('#topages').classList.toggle('part',!!s.wait);$('#topages').style.setProperty('--done',s.part);$('#topages').setAttribute('aria-label','עמודים והוספת עמודים'+(s.wait?', '+s.text:''));$('#prog').style.setProperty('--part',(cur/Math.max(1,words.length-1)).toFixed(4))}
 function ui(){whereAmI();document.body.classList.toggle('playing',want);for(const b of ['#play','#eplay']){$(b+' use').setAttribute('href',want?'#i-pause':'#i-play');$(b).setAttribute('aria-label',want?'עצור':'הקרא')}$('#rate').textContent=$('#speed').textContent=rate.toFixed(1)+'×';$('#speed').setAttribute('aria-label','מהירות '+rate.toFixed(1));$('#step').setAttribute('aria-pressed',step);for(const b of $('#voice').children)b.setAttribute('aria-pressed',b.dataset.v===voice);$('#cite').setAttribute('aria-checked',cite);$('#sizeno').textContent=size;$('#lag').textContent=(lag>0?'+':'')+lag.toFixed(2)+' s';document.documentElement.style.setProperty('--size',size+'px')}
-function stop(){if($('#status').textContent.startsWith('מכין את'))say('');want=false;single=null;hungry=false;clearTimeout(gap);a.pause();ui()}
-const SILENCE='data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';
-async function playFrom(i,one){if(!words[i])return;clearTimeout(gap);a.pause();want=true;single=null;hungry=false;a.was=undefined;if(sleepy?.end)sleepy.stop=chapterEnd(i);else if(sleepy?.ms===0)sleepy.stop=undefined;place(i);ui();const me=++turn,c=words[i].c;let m;
- if(!a.ok){a.ok=true;a.src=SILENCE;a.play().catch(()=>{});seg=-1;a.key=''}          // Safari: sound must be started once inside a tap
- const slow=setTimeout(()=>me===turn&&say('מכין את ההקראה…'),350);
- try{m=await get(c)}catch(e){if(me===turn){stop();fail(e)}return}finally{clearTimeout(slow)}
- if(me!==turn)return;say('');prepare(c);for(const k in segs){const n=parseInt(k);if(n<c-1||n>c+2){const p=segs[k];delete segs[k];p.then(x=>URL.revokeObjectURL(x.url),()=>{})}}
- if(a.key!==c+kind()+book.id){a.key=c+kind()+book.id;a.src=m.url;await new Promise(r=>{a.onloadedmetadata=a.onerror=r;a.load()});if(me!==turn)return}
+function stop(){if(/^(מכין את|ממתין ל)/.test($('#status').textContent))say('');want=false;calm=0;single=null;hungry=false;clearTimeout(gap);a.pause();ui()}
+// An iPhone that is locked freezes the page a few seconds after the sound ends. So while something is still being made, a sound too quiet to hear plays, in the same player:
+// between two parts of a book (up to ten minutes), and, if the setting is on, while pages are recognised or a book is recorded with nobody listening.
+let calm=0,hush,unseen=false;
+function hold(){if(!calm){calm=Date.now();if(!hush){const n=160000,v=new DataView(new ArrayBuffer(44+n)),s=(o,t)=>[...t].forEach((c,i)=>v.setUint8(o+i,c.charCodeAt(0)));s(0,'RIFF');v.setUint32(4,36+n,true);s(8,'WAVEfmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,8000,true);v.setUint32(28,16000,true);v.setUint16(32,2,true);v.setUint16(34,16,true);s(36,'data');v.setUint32(40,n,true);for(let i=44;i<44+n;i+=2)v.setInt16(i,i%4?1:-1,true);hush=URL.createObjectURL(new Blob([v],{type:'audio/wav'}))}
+  a.ok=true;a.starts=null;a.key='';a.loop=true;a.src=hush;a.play().catch(()=>{})}
+ else if(Date.now()-calm>6e5)a.pause();else if(a.paused)a.play().catch(()=>{})}
+let still=store('still')!=='0',idle=0,quit=false;
+function keep(tap){if(tap)quit=false;const w=still&&!quit&&matchMedia('(pointer:coarse)').matches&&!want&&LOCAL.working(),need=w==='voice'||w&&$('#reader').hidden;
+ if(want||!calm)idle=0;if(need&&(idle||!document.hidden&&(tap||a.ok))){idle=Date.now();if(calm)calm=idle;hold()}else if(idle&&(!still||quit||Date.now()-idle>12e4)){idle=0;calm=0;a.pause()}}
+async function playFrom(i,one,again=0){if(!book||!words[i])return;clearTimeout(gap);if(!calm)a.pause();a.starts=null;want=true;single=null;hungry=false;a.was=undefined;if(sleepy?.end)sleepy.stop=chapterEnd(i);else if(sleepy?.ms===0)sleepy.stop=undefined;place(i);ui();const me=++turn,c=words[i].c;let m;
+ if(!a.ok)hold();          // Safari: sound must be started once inside a tap
+ const slow=setTimeout(()=>me===turn&&say(again?'ממתין לחיבור…':'מכין את ההקראה…'),350),late=setTimeout(()=>me===turn&&hold(),150);
+ try{m=await get(c)}catch(e){if(me!==turn)return;if((document.hidden||again)&&again<40&&!spent(e)){note('waiting: '+e.message);hold();gap=setTimeout(()=>want&&me===turn&&playFrom(i,one,again+1),10000);return}stop();fail(e);return}finally{clearTimeout(slow);clearTimeout(late)}
+ if(me!==turn)return;say('');prepare(c);reach(c);for(const k in segs){const n=parseInt(k);if(n<c-1||n>c+2){const p=segs[k];delete segs[k];p.then(x=>URL.revokeObjectURL(x.url),()=>{})}}
+ if(a.key!==c+kind()+book.id){a.key=c+kind()+book.id;calm=0;a.loop=false;a.src=m.url;await new Promise(r=>{a.onloadedmetadata=a.onerror=r;a.load()});if(me!==turn)return}
  seg=c;a.starts=m.starts;for(let k=0;k<m.starts.length;k++)words[first[c]+k]?.classList.toggle('mute',m.mute.includes(k));a.end=m.seconds;a.currentTime=i===first[c]?0:Math.max(0,m.starts[i-first[c]]-.02);a.defaultPlaybackRate=a.playbackRate=one?Math.min(rate,.7):rate;single=one?i:null;a.held=-1;
  try{await a.play()}catch(e){if(me===turn){stop();if(e.name==='NotAllowedError')say('לחץ שוב על כפתור ההקראה',4000)}}}
 const until=i=>{const k=i-first[seg]+1;return k<a.starts.length?a.starts[k]-.03:1e9};
-function tick(){requestAnimationFrame(tick);if(!want||a.paused||!a.starts||seg<0||a.readyState<2)return;const t=a.currentTime,S=a.starts;
+function tick(){requestAnimationFrame(tick);follow()}
+// A locked screen draws nothing, so there the place is kept by the sound itself. Without this the reading would go on from the beginning of the part.
+a.addEventListener('timeupdate',()=>document.hidden&&follow());
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&unseen&&book&&words[cur]&&!$('#reader').hidden){unseen=false;place(cur,true)}});
+function follow(){if(!want||a.paused||!a.starts||seg<0||a.readyState<2)return;const t=a.currentTime,S=a.starts;
  if(single!==null){if(t>=until(single))stop();return}
  if(sleepDue())return;
  if(step){if(t>=until(cur)&&a.held!==cur){a.held=cur;a.pause();gap=setTimeout(()=>{if(want){let n=cur+1;while(n+1<words.length&&words[n+1].c===seg&&words[n].classList.contains('mute'))n++;place(n);a.play().catch(stop)}},600/rate)}return}
  const x=t-lag*rate+.02;let lo=0,hi=S.length-1;while(lo<hi){const m=(lo+hi+1)>>1;S[m]<=x?lo=m:hi=m-1}place(first[seg]+lo)}
 async function atEnd(){if(book.pages.length&&book.pages.some(p=>p.state==='error')&&!busy(book)&&!sending){const bad=book.pages.findIndex(p=>p.state==='error');stop();say(`עמוד ${bad+1} לא זוהה. פתח את העמודים (הסמל משמאל למטה) כדי לצלם שוב או לדלג.`,8000);return}if(book.pages.every(p=>p.state==='ok')&&!sending){if(!book.tail){stop();ending();return}}
- if(busy(book)||sending){hungry=true;say(book.held||'ממתין לעמוד הבא…');poll();return}
+ if(busy(book)||sending){hungry=true;if(/המכסה|מושהית/.test(book.held||''))a.pause();else hold();say(book.held||'ממתין לעמוד הבא…');poll();return}
  if(book.tail){try{const n=book.segments.length,r=await post(`book/${book.id}/flush`);if(!book||book.id!==r.id||!want)return;hungry=r.segments.length>n;update(r);if(r.segments.length>n)return}catch(e){stop();fail(e);return}}
  stop();ending()}
 function ending(){if(sleepy&&sleepy.stop!==undefined){sleepy=null;showSleep()}const n=CHAPTERS.following;say(n?`סוף הפרק. הפרק הבא, "${n.title}", מחכה בסוף הדף.`:'סוף העמודים. להוספת עמודים: הסמל משמאל למטה.',6000)}
@@ -578,7 +594,8 @@ let taking=false,takeT,aim=[],going=null;async function take(go){clearTimeout(ta
 every('.takeopen',s=>{$('#sheet').close();const ids=s.files.map(b=>b.id);if(ids.join()!==aim.join()){aim=ids;going=null}$('#takeaudio').disabled=true;$('#take').showModal();$('#takestate').textContent='';$('#takering').hidden=true;$('#takesize').textContent='';take()});
 $('#takeaudio').onclick=()=>take(1);$('#takeclose').onclick=()=>$('#take').close();
 // The screen stays on while reading along or preparing.
-let lock;async function awake(){const need=!document.hidden&&(want||(book&&busy(book)&&!book.held)||taking&&$('#take').open);try{if(need&&!lock){lock=await navigator.wakeLock.request('screen');lock.onrelease=()=>lock=null}else if(!need&&lock)await lock.release()}catch{}}setInterval(awake,3000);
+let lock;async function awake(){const need=!document.hidden&&(want||(book&&busy(book)&&!book.held)||taking&&$('#take').open);try{if(need&&!lock){lock=await navigator.wakeLock.request('screen');lock.onrelease=()=>lock=null}else if(!need&&lock)await lock.release()}catch{}}setInterval(()=>{awake();keep()},3000);addEventListener('click',()=>keep(true));
+$('#still').onclick=()=>{still=!still;store('still',still?1:0);$('#still').setAttribute('aria-checked',still);keep(true)};$('#still').setAttribute('aria-checked',still);$('#stillrow').hidden=!matchMedia('(pointer:coarse)').matches;
 // Google key
 async function keyScreen(){const k=LOCAL.key();$('#keybox').hidden=!!k;$('#keystate').textContent=k?'שמור':'חסר'}
 $('#keyform').onsubmit=async e=>{e.preventDefault();const k=$('#keyin').value.trim();if(!k)return;$('#keysave').disabled=true;try{await LOCAL.check(k);LOCAL.key(k);$('#keyin').value='';keyScreen();say('המפתח נשמר בטלפון הזה',4000)}catch(x){fail(x)}finally{$('#keysave').disabled=false}};
@@ -588,7 +605,7 @@ keyScreen();if(!matchMedia('(display-mode: standalone)').matches&&(/iPhone|iPad/
 // ----- the gardener -----
 const chat=(()=>{try{return JSON.parse(store('chat')||'[]')}catch{return[]}})();let thinking=false;
 async function appState(){const pages=book?.pages||[],n=s=>pages.filter(p=>p.state===s).length;return{version:(await globalThis.caches?.keys().catch(()=>[]))?.[0]||'',device:navigator.userAgent,installed:matchMedia('(display-mode: standalone)').matches,online:navigator.onLine,storageMB:Math.round(await LOCAL.used().catch(()=>0)/1048576),googleKey:!!LOCAL.key(),screen:!$('#home').hidden?'shelf':!$('#pages').hidden?'pages':'reading',
- settings:{voice,speed:rate,text_size:size,word_by_word:step,citations:cite?'read':'skip',highlight_delay:lag,dark:LOOK.dark(),theme:LOOK.value('look'),appearance:LOOK.value('mode'),cover_colors:LOOK.value('tint')==='1',font:LOOK.value('face'),line_spacing:LOOK.value('lead'),sleep_timer:sleepy?sleepWord():'off'},book:book?{title:book.title,pages:pages.length,ready:n('ok'),waiting:n('wait')+n('work'),failed:n('error'),errors:[...new Set(pages.map(p=>p.error).filter(Boolean))].slice(0,3),fromPdf:pages.some(p=>p.pdf),waitingReason:book.held||'',playing:want}:null,log:LOCAL.notes.slice(-25)}}
+ settings:{voice,speed:rate,text_size:size,word_by_word:step,citations:cite?'read':'skip',highlight_delay:lag,dark:LOOK.dark(),theme:LOOK.value('look'),appearance:LOOK.value('mode'),cover_colors:LOOK.value('tint')==='1',font:LOOK.value('face'),line_spacing:LOOK.value('lead'),sleep_timer:sleepy?sleepWord():'off',prepare_when_locked:still},book:book?{title:book.title,pages:pages.length,ready:n('ok'),waiting:n('wait')+n('work'),failed:n('error'),errors:[...new Set(pages.map(p=>p.error).filter(Boolean))].slice(0,3),fromPdf:pages.some(p=>p.pdf),waitingReason:book.held||'',playing:want}:null,log:LOCAL.notes.slice(-25)}}
 // Only these changes, each checked here; whatever else the model asks for is ignored.
 const DO={preparation:async v=>{const s=subject();if(!s||!/^(stop|continue)$/.test(v))return;for(const b of s.files)await post(`book/${b.id}/queue`,JSON.stringify({off:v==='stop'}));await again();return{stop:'ההכנה מושהית',continue:'ההכנה ממשיכה'}[v]},voice:v=>{if(!/^[fm]$/.test(v))return;setVoice(v);return'הקול: '+(v==='f'?'נשי':'גברי')},speed:v=>{if(!(+v>0))return;pace(+v-rate);return'המהירות: '+rate.toFixed(1)},text_size:v=>{if(!(+v>0))return;zoom(Math.round(+v)-size);return'גודל הטקסט: '+size},
  word_by_word:v=>{if(!/^(on|off)$/.test(v))return;if((v==='on')!==step)$('#step').click();return'מילה־מילה: '+(step?'פועל':'כבוי')},citations:v=>{if(!/^(read|skip)$/.test(v))return;if((v==='read')!==cite)$('#cite').click();return'מראי מקום: '+(cite?'מוקראים':'מדולגים')},highlight_delay:v=>{if(v===''||!isFinite(v))return;shift(+v-lag);return'תזמון הסימון: '+lag.toFixed(2)+' שניות'},
@@ -625,8 +642,11 @@ T.onpointermove=e=>{if(Math.abs(e.movementX)+Math.abs(e.movementY)>6)clearTimeou
 $('#reader').onclick=e=>{if(focused()){if(!e.target.closest('button')&&e.target.i===undefined&&!held)$('#play').click();return}if(side.matches&&!e.target.closest('button,#bar,#rtop')&&(tooled||e.target.i===undefined))tools(!tooled)};let tooled=false,held=false;$('#reader').addEventListener('click',()=>{tooled=document.body.classList.contains('tools');held=long},true);      // a tap beside the words shows or hides the buttons
 T.onclick=e=>{if(long){long=false;return}if(side.matches&&tooled)return;if(e.target.i!==undefined)playFrom(e.target.i)};
 onkeydown=e=>{if(e.key==='Escape'&&focused()&&!document.querySelector('dialog[open]')&&!/INPUT|TEXTAREA/.test(e.target.tagName)){e.preventDefault();if(!study.esc?.())focusMode(false)}if(e.code==='Space'&&!$('#reader').hidden&&!/BUTTON|INPUT|TEXTAREA/.test(e.target.tagName)){e.preventDefault();$('#play').click()}};
-const ms=navigator.mediaSession;if(ms){ms.setActionHandler('play',()=>want||playFrom(cur));ms.setActionHandler('pause',()=>{turn++;stop()});ms.setActionHandler('previoustrack',()=>$('#again').click())}
-a.addEventListener('play',()=>{if(ms&&book)ms.metadata=new MediaMetadata({title:book.title,artist:'קורא ספרים',artwork:[{src:'icon-512.png',sizes:'512x512',type:'image/png'}]})});
+const ms=navigator.mediaSession;if(ms){ms.setActionHandler('play',()=>{if(!want||a.paused)playFrom(cur)});ms.setActionHandler('pause',()=>{turn++;stop();quit=true});ms.setActionHandler('previoustrack',()=>$('#again').click());ms.setActionHandler('nexttrack',()=>{let i=cur;const s=words[i]?.s;while(i<words.length&&words[i].s===s)i++;playFrom(i)})}
+// A phone call, Siri or headphones taken off stop the sound from outside, and the phone may also start it again: the button follows.
+a.addEventListener('pause',()=>setTimeout(()=>{if(want&&a.paused&&!a.ended&&a.starts&&!(step&&a.held===cur)){turn++;stop()}},400));
+a.addEventListener('play',()=>{if(!want&&!a.paused&&a.starts&&book){want=true;ui()}});
+a.addEventListener('play',()=>{if(ms&&(book||a.loop))ms.metadata=new MediaMetadata({title:a.loop&&!want?'מכין ספרים ברקע':book.title,artist:a.loop&&want?'מכין את ההמשך…':'קורא ספרים',artwork:[{src:'icon-512.png',sizes:'512x512',type:'image/png'}]})});
 CHAPTERS.init();ui();home();tick();
 </script>
 <script src="ink.js"></script>

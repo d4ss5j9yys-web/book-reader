@@ -28,7 +28,7 @@ const PDF = (() => {
   async function picture(doc, n, max = 2600) {
     const page = await doc.getPage(n), v = page.getViewport({ scale: 1 }), viewport = page.getViewport({ scale: Math.min(6, max / Math.max(v.width, v.height)) }), canvas = document.createElement('canvas');
     canvas.width = Math.round(viewport.width); canvas.height = Math.round(viewport.height);
-    await page.render({ canvas, viewport }).promise;
+    await page.render({ canvas, viewport, intent: 'print' }).promise;             // 'display' draws only when the screen does, and stands still on a locked phone
     page.cleanup();
     const s = document.createElement('canvas'), g = s.getContext('2d', { willReadFrequently: true });
     s.width = 200; s.height = 280; g.drawImage(canvas, 0, 0, 200, 280);

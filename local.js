@@ -231,8 +231,7 @@ const LOCAL = (() => {
   }
   async function pagesOf(blob) {
     const im = new Image, u = URL.createObjectURL(blob);
-    im.src = u;
-    await im.decode();
+    await new Promise((ok, no) => { im.onload = ok; im.onerror = () => no(Error('the picture did not open')); im.src = u; });
     const W = im.naturalWidth, H = im.naturalHeight, x = fold(im, W, H), out = [];
     for (const [p, q] of x ? [[x - .008, 1], [0, x + .008]] : [[0, 1]]) {      // the right-hand page first
       const w = (q - p) * W, k = Math.min(1, 3000 / Math.max(w, H)), c = document.createElement('canvas');
@@ -244,6 +243,10 @@ const LOCAL = (() => {
     URL.revokeObjectURL(u);
     return out;
   }
+  // A locked phone freezes the page, and then every wait looks too long. What failed across such a sleep is simply done again.
+  let beat = Date.now(), woke = 0;
+  setInterval(() => { const n = Date.now(); if (n - beat > 2e4) woke = n; beat = n; }, 2000);
+  const slept = since => (Date.now() - beat > 2e4 ? Date.now() : woke) > since;
   let turn = 0, active = 0;
   const line = [], later = new Set;
   // Out of quota, or no working key: the pages wait in line and go on by themselves.
@@ -300,7 +303,7 @@ const LOCAL = (() => {
     if (active >= 3 || !line.length || resting()) return;
     const next = inLine()[0]; if (!next) return;
     active++;
-    const [[b, p]] = line.splice(line.indexOf(next), 1), again = p.again;
+    const [[b, p]] = line.splice(line.indexOf(next), 1), again = p.again, t0 = Date.now();
     try {
       if (!b.pages.includes(p) || p.far || !again && (p.state === 'ok' || p.state === 'error')) return;      // another device reads it (far), or has read it meanwhile
       if (!again) p.state = 'work';
@@ -312,6 +315,7 @@ const LOCAL = (() => {
       } catch (e) {
         note('page failed: ' + e.message);
         if (!b.pages.includes(p)) return;
+        if (!e.fatal && !e.quota && slept(t0) && (p.naps = (p.naps || 0) + 1) < 20) e.offline = 1;
         if (e.fatal || e.quota) { rest(e); if (!again) p.state = 'wait'; line.unshift([b, p]); return; }
         if (p.pdf && !e.offline && (p.tries = (p.tries || 0) + 1) < 3) { if (!again) p.state = 'wait'; setTimeout(queueRead, 2e4 * p.tries, b, p); return; }      // one stuck page would stop a whole file
         offline = !!e.offline; error = 'הזיהוי לא הצליח';
@@ -326,7 +330,8 @@ const LOCAL = (() => {
       if (!before && b.segments.length) narrated(b, 0, b.voice || 'f', true).catch(() => {});
     } finally { active--; pump(); }
   }
-  const resume = () => { if (document.hidden || !navigator.onLine) return; const l = [...later]; later.clear(); l.forEach(f => f()); for (let i = 0; i < 3; i++) pump(); };
+  // Also while the phone is locked: if this runs at all, the page is alive because it plays.
+  const resume = () => { if (!navigator.onLine) return; const l = [...later]; later.clear(); l.forEach(f => f()); for (let i = 0; i < 3; i++) pump(); };
   addEventListener('online', resume); document.addEventListener('visibilitychange', resume); setInterval(resume, 8000);
 
   // ---------- voice ----------
@@ -573,13 +578,15 @@ const LOCAL = (() => {
   async function prepareAll(b, voice, skip, was = 0) {
     const x = all[b.id] = { state: 'voice', done: 0, total: b.segments.length, seconds: 0, voice, skip, was }, mine = () => all[b.id] === x && !x.off;
     let n = 0, error;
-    const one = async () => { while (n < x.total && !error && mine() && books[b.id]) { if (behind(b.id)) { await new Promise(r => setTimeout(r, 400)); continue; } const i = n++; try { x.seconds += (await narrated(b, i, voice, skip)).seconds; x.done++; } catch (e) { error = e; } } };
+    const one = async () => { while (n < x.total && !error && mine() && books[b.id]) { if (behind(b.id)) { await new Promise(r => setTimeout(r, 400)); continue; } const i = n++; for (let k = 0; mine(); k++) { const t0 = Date.now(); try { x.seconds += (await narrated(b, i, voice, skip)).seconds; x.done++; break; } catch (e) { if (e.fatal || e.quota || k > 5 || !e.offline && !slept(t0)) { error = e; break; } await new Promise(r => setTimeout(r, 1e4)); } } } };
     await Promise.all([one(), one()]);
     if (!mine()) return;                                                         // stopped, or begun again: what was recorded is kept
     if (error) Object.assign(x, { state: 'error', error: `${x.done} מתוך ${x.total} קטעים מוכנים ושמורים. ${error.message}` }); else delete all[b.id];
   }
   // One book is recorded at a time, in the order they were asked for.
   function behind(id) { const l = Object.keys(all).filter(k => all[k].state === 'voice' && !all[k].off); return l.length > 1 && l[0] !== id; }
+  // What is being made now, if anything can be made: 'voice', 'pages' or ''.
+  const working = () => Object.values(all).some(x => x.state === 'voice' && !x.off) ? 'voice' : active || !resting() && navigator.onLine && inLine().length ? 'pages' : '';
   // What is really recorded in this voice, counted from the recordings themselves.
   async function prepared(b, voice, skip) {
     const mine = IDBKeyRange.bound(b.id + '_', b.id + '_\uffff'), [keys, list] = await Promise.all([tx('voices', 'readonly', o => o.getAllKeys(mine)), tx('voices', 'readonly', o => o.getAll(mine))]), have = new Map(keys.map((k, i) => [k, list[i]]));
@@ -778,7 +785,7 @@ const LOCAL = (() => {
     if (!r.ok) throw Error('Google לא מקבלת את המפתח הזה. ודא שהעתקת את כולו.');
   }
   return {
-    api, cloud, file: got, inside: { inksOf, parted, queued, books, read, write, drop, keysOf, hash, speech, settle, rebuild, marked, goOn, forget, load, keep, PIECE }, pack, unpack, rid, note, notes, key, check, talk, audio: id => link(id, 'audio/wav'), cover: id => link(id + '_cover', 'image/jpeg'), photo,
+    api, cloud, working, file: got, inside: { inksOf, parted, queued, books, read, write, drop, keysOf, hash, speech, settle, rebuild, marked, goOn, forget, load, keep, PIECE }, pack, unpack, rid, note, notes, key, check, talk, audio: id => link(id, 'audio/wav'), cover: id => link(id + '_cover', 'image/jpeg'), photo,
     used: async () => (await navigator.storage?.estimate?.())?.usage || 0, test: { ends, samples, polish, pauses, hash, speech, split, clean, timing, pagesOf, settle, blocked, wav, write, books },
   };
 })();
