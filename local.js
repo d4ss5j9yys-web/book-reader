@@ -161,7 +161,7 @@ const LOCAL = (() => {
   const key = v => { if (v === undefined) return localStorage.getItem('key') || ''; localStorage.setItem('key', v); hold = null; pump(); };
   const blocked = JSON.parse(localStorage.getItem('blocked') || '{}'), free = m => (blocked[m] || 0) < Date.now();
   const block = (m, ms) => { blocked[m] = Date.now() + ms; localStorage.setItem('blocked', JSON.stringify(blocked)); };
-  const BUSY = 'Google עמוס כרגע. נסה שוב בעוד דקה.', NOKEY = 'חסר מפתח של Google. הדבק אותו במסך הראשי.', NOQUOTA = 'המכסה היומית החינמית נגמרה. היא מתחדשת בסביבות 10:00 בבוקר.', NONET = 'אין חיבור לאינטרנט';
+  const BUSY = 'Google עמוס כרגע. נסה שוב בעוד דקה.', NOKEY = 'חסר מפתח של Google. הדבק אותו במסך הראשי.', NOQUOTA = 'המכסה היומית החינמית נגמרה. היא מתחדשת בסביבות 10:00 בבוקר.', NONET = 'אין חיבור לאינטרנט', CUT = 'החיבור ל-Google נקטע. נסה שוב בעוד רגע.';
   async function ask(m, body, signal) {
     let r, d = {};
     try {
@@ -509,17 +509,24 @@ const LOCAL = (() => {
       return await new Promise((ok, no) => {
         const ws = new WebSocket(LIVE_URL + '?key=' + encodeURIComponent(key())), chunks = [];
         let said = '', done = false;
-        const late = setTimeout(() => ws.close(), (25 + count(text)) * 1000);
+        // A dead connection may take minutes to report that it closed, so it is not waited for. No answer at all in 20 seconds: it never opened.
+        let over = false;
+        const cut = why => { if (over) return; over = true; clearTimeout(late); clearTimeout(deaf); note(why); no(navigator.onLine ? oops(CUT, { dropped: 1 }) : oops(NONET, { offline: 1 })); ws.close(); };
+        const late = setTimeout(cut, (25 + count(text)) * 1000, 'live: too slow'), deaf = setTimeout(cut, 2e4, 'live: no answer');
         ws.onopen = () => ws.send(JSON.stringify({ setup: { model: 'models/' + LIVE, systemInstruction: { parts: [{ text: LIVE_ROLE }] }, outputAudioTranscription: {}, generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: VOICES[voice] } } } } } }));
         ws.onmessage = async e => {
           const d = JSON.parse(typeof e.data === 'string' ? e.data : await e.data.text()), c = d.serverContent;
+          clearTimeout(deaf);
           if (d.setupComplete) ws.send(JSON.stringify({ clientContent: { turns: [{ role: 'user', parts: [{ text }] }], turnComplete: true } }));
           for (const p of c?.modelTurn?.parts || []) if (p.inlineData) chunks.push(Uint8Array.from(atob(p.inlineData.data), x => x.charCodeAt(0)));
           said += c?.outputTranscription?.text || '';
           if (c?.turnComplete) { done = true; ws.close(); }
         };
         ws.onclose = e => {
-          clearTimeout(late);
+          if (over) return;
+          clearTimeout(late); clearTimeout(deaf);
+          // 1006: the line fell, with no word from Google. This says nothing about the quota.
+          if (!done && e.code === 1006) return cut('live closed 1006');
           if (!done) return no(navigator.onLine ? oops(`live closed ${e.code} ${e.reason}`, { fatal: e.code === 1007 && /key/i.test(e.reason) }) : oops(NONET, { offline: 1 }));
           const x = bare(text), y = bare(said), per = chunks.reduce((n, c) => n + c.length, 0) / 48000 / x.length;
           let same = alike(x, y);
@@ -536,9 +543,9 @@ const LOCAL = (() => {
       let best = { same: 0 }, error;
       for (let k = 0; k < 3 && best.same < .94; k++) {
         try { const r = await livePart(t, voice); if (r.same > best.same) best = r; }
-        catch (e) { error = e; note(e.message); if (e.fatal || e.offline) throw e; await new Promise(r => setTimeout(r, 1000 + 2000 * k)); }
+        catch (e) { error = e; if (!e.dropped) note(e.message); if (e.fatal || e.offline) throw e; await new Promise(r => setTimeout(r, 1000 + 2000 * k)); }
       }
-      if (best.same < .85) { if (error) block(LIVE, 6e5); throw error ? oops(NOQUOTA, { quota: 1 }) : Error('ההקראה יצאה משובשת. נסה שוב.'); }
+      if (best.same < .85) { if (error?.dropped) throw error; if (error) block(LIVE, 6e5); throw error ? oops(NOQUOTA, { quota: 1 }) : Error('ההקראה יצאה משובשת. נסה שוב.'); }
       return best.chunks;
     }));
     return parts.flatMap((c, i) => {
@@ -578,7 +585,7 @@ const LOCAL = (() => {
   async function prepareAll(b, voice, skip, was = 0) {
     const x = all[b.id] = { state: 'voice', done: 0, total: b.segments.length, seconds: 0, voice, skip, was }, mine = () => all[b.id] === x && !x.off;
     let n = 0, error;
-    const one = async () => { while (n < x.total && !error && mine() && books[b.id]) { if (behind(b.id)) { await new Promise(r => setTimeout(r, 400)); continue; } const i = n++; for (let k = 0; mine(); k++) { const t0 = Date.now(); try { x.seconds += (await narrated(b, i, voice, skip)).seconds; x.done++; break; } catch (e) { if (e.fatal || e.quota || k > 5 || !e.offline && !slept(t0)) { error = e; break; } await new Promise(r => setTimeout(r, 1e4)); } } } };
+    const one = async () => { while (n < x.total && !error && mine() && books[b.id]) { if (behind(b.id)) { await new Promise(r => setTimeout(r, 400)); continue; } const i = n++; for (let k = 0; mine(); k++) { const t0 = Date.now(); try { x.seconds += (await narrated(b, i, voice, skip)).seconds; x.done++; break; } catch (e) { if (e.fatal || e.quota || k > 5 || !e.offline && !e.dropped && !slept(t0)) { error = e; break; } await new Promise(r => setTimeout(r, 1e4)); } } } };
     await Promise.all([one(), one()]);
     if (!mine()) return;                                                         // stopped, or begun again: what was recorded is kept
     if (error) Object.assign(x, { state: 'error', error: `${x.done} מתוך ${x.total} קטעים מוכנים ושמורים. ${error.message}` }); else delete all[b.id];
