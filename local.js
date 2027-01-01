@@ -453,7 +453,7 @@ const LOCAL = (() => {
     t.objectStore('files').put(sound, stem); t.objectStore('voices').put(about, stem);
     return new Promise((ok, no) => { t.oncomplete = ok; t.onerror = t.onabort = () => no(t.error?.name === 'QuotaExceededError' ? Error('נגמר המקום בטלפון. מחק ספרים ישנים.') : t.error || Error('השמירה נכשלה')); });
   }
-  async function record(stem, text, voice) {
+  async function record(stem, text, voice, of) {
     const words = text.split(/\s+/).filter(Boolean), used = [];
     if (!words.length) { await write('files', stem, await wav(new Int16Array(7200), 24000)); return write('voices', stem, { starts: [], seconds: .3 }); }
     let last;
@@ -469,7 +469,7 @@ const LOCAL = (() => {
           chunks = r.parts.filter(p => p.inlineData).map(p => Uint8Array.from(atob(p.inlineData.data), c => c.charCodeAt(0)));
         } else if (!key()) throw oops(NOKEY, { fatal: 1 });
         else if (!free(LIVE)) throw oops(NOQUOTA, { quota: 1 });
-        else { m = LIVE; chunks = await liveAudio(text, voice); }
+        else { m = LIVE; chunks = await liveAudio(text, voice, of); }
       } catch (e) { if (e.quota && m !== LIVE && free(LIVE)) continue; throw last || e; }
       used.push(m);
       chunks = chunks.map(samples);
@@ -485,12 +485,12 @@ const LOCAL = (() => {
     throw last;
   }
   // The conversation models have a free allowance of their own, so they go on when the narration models' daily 10 are used up.
-  // They speak in real time, so a segment is read in parts, side by side.
+  // They speak in real time, so a segment is read in short parts, side by side, and what was read is kept if another part fails.
   function liveParts(text) {
     const out = [];
     for (const par of text.split('\n')) for (const s of par.trim().split(/(?<=[.!?])\s+/)) {
       if (!s) continue;
-      if (out.length && count(out.at(-1)) + count(s) <= 90) out.push(out.pop() + ' ' + s); else out.push(s);
+      if (out.length && count(out.at(-1)) + count(s) <= 45) out.push(out.pop() + ' ' + s); else out.push(s);
     }
     return out;
   }
@@ -500,23 +500,27 @@ const LOCAL = (() => {
     for (let i = 0; i < a.length; i++) { for (let j = 0; j < b.length; j++) q[j + 1] = a[i] === b[j] ? p[j] + 1 : Math.max(p[j + 1], q[j]); [p, q] = [q, p]; }
     return 2 * p[b.length] / (a.length + b.length || 1);
   }
-  let talking = 0;
-  const queue = [];
-  const enter = () => talking < 3 ? (talking++, Promise.resolve()) : new Promise(r => queue.push(r)), leave = () => queue.length ? queue.shift()() : talking--;
-  async function livePart(text, voice) {
-    await enter();
+  // More than four at once are refused by Google. The part of the book somebody waits for goes before what is made ahead.
+  let talking = 0, wanted = '';
+  const queue = [], parts = {};                                                  // parts: how much of each segment is read, for the screen
+  const enter = of => talking < 4 ? (talking++, Promise.resolve()) : new Promise(go => queue.push({ of, go }));
+  const leave = () => { if (!queue.length) return talking--; const i = queue.findIndex(q => q.of === wanted); queue.splice(Math.max(i, 0), 1)[0].go(); };
+  async function livePart(text, voice, of) {
+    await enter(of);
     try {
       return await new Promise((ok, no) => {
         const ws = new WebSocket(LIVE_URL + '?key=' + encodeURIComponent(key())), chunks = [];
         let said = '', done = false;
-        // A dead connection may take minutes to report that it closed, so it is not waited for. No answer at all in 20 seconds: it never opened.
+        // A dead connection may take minutes to report that it closed, so it is not waited for. The voice comes without a break, so 15 silent seconds mean that the line is dead.
         let over = false;
         const cut = why => { if (over) return; over = true; clearTimeout(late); clearTimeout(deaf); note(why); no(navigator.onLine ? oops(CUT, { dropped: 1 }) : oops(NONET, { offline: 1 })); ws.close(); };
-        const late = setTimeout(cut, (25 + count(text)) * 1000, 'live: too slow'), deaf = setTimeout(cut, 2e4, 'live: no answer');
+        const late = setTimeout(cut, (25 + count(text)) * 1000, 'live: too slow'), still = () => setTimeout(cut, 15e3, 'live: no answer');
+        let deaf = still();
         ws.onopen = () => ws.send(JSON.stringify({ setup: { model: 'models/' + LIVE, systemInstruction: { parts: [{ text: LIVE_ROLE }] }, outputAudioTranscription: {}, generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: VOICES[voice] } } } } } }));
         ws.onmessage = async e => {
           const d = JSON.parse(typeof e.data === 'string' ? e.data : await e.data.text()), c = d.serverContent;
-          clearTimeout(deaf);
+          if (over || done) return;
+          clearTimeout(deaf); if (!c?.turnComplete) deaf = still();
           if (d.setupComplete) ws.send(JSON.stringify({ clientContent: { turns: [{ role: 'user', parts: [{ text }] }], turnComplete: true } }));
           for (const p of c?.modelTurn?.parts || []) if (p.inlineData) chunks.push(Uint8Array.from(atob(p.inlineData.data), x => x.charCodeAt(0)));
           said += c?.outputTranscription?.text || '';
@@ -527,7 +531,7 @@ const LOCAL = (() => {
           clearTimeout(late); clearTimeout(deaf);
           // 1006: the line fell, with no word from Google. This says nothing about the quota.
           if (!done && e.code === 1006) return cut('live closed 1006');
-          if (!done) return no(navigator.onLine ? oops(`live closed ${e.code} ${e.reason}`, { fatal: e.code === 1007 && /key/i.test(e.reason) }) : oops(NONET, { offline: 1 }));
+          if (!done) return no(navigator.onLine ? oops(`live closed ${e.code} ${e.reason}`, { fatal: e.code === 1007 && /key/i.test(e.reason), full: /quota/i.test(e.reason) }) : oops(NONET, { offline: 1 }));
           const x = bare(text), y = bare(said), per = chunks.reduce((n, c) => n + c.length, 0) / 48000 / x.length;
           let same = alike(x, y);
           // The transcript sometimes stops early while the reading goes on; the length shows it did.
@@ -538,17 +542,33 @@ const LOCAL = (() => {
       });
     } finally { leave(); }
   }
-  async function liveAudio(text, voice) {
-    const parts = await Promise.all(liveParts(text).map(async t => {
-      let best = { same: 0 }, error;
-      for (let k = 0; k < 3 && best.same < .94; k++) {
-        try { const r = await livePart(t, voice); if (r.same > best.same) best = r; }
-        catch (e) { error = e; if (!e.dropped) note(e.message); if (e.fatal || e.offline) throw e; await new Promise(r => setTimeout(r, 1000 + 2000 * k)); }
+  const read1 = new Map;                                                         // parts that were read, or are being read now, until their segment is whole
+  async function readPart(t, voice, of) {
+    let best = { same: 0 }, error, full = 0;
+    for (let k = 0; k < 3 && best.same < .94; k++) {
+      try { const r = await livePart(t, voice, of); if (r.same > best.same) best = r; }
+      catch (e) {
+        error = e; if (!e.dropped) note(e.message);
+        if (e.fatal || e.offline) throw e;
+        // Google says "quota" for its limit per minute too. Only if it still says so after more than a minute is it the day's.
+        if (e.full && full++ < 5) { k--; await new Promise(r => setTimeout(r, 15e3)); continue; }
+        await new Promise(r => setTimeout(r, 1000 + 2000 * k));
       }
-      if (best.same < .85) { if (error?.dropped) throw error; if (error) block(LIVE, 6e5); throw error ? oops(NOQUOTA, { quota: 1 }) : Error('ההקראה יצאה משובשת. נסה שוב.'); }
-      return best.chunks;
+    }
+    if (best.same < .85) { if (error?.dropped) throw error; if (error) block(LIVE, 6e5); throw error ? oops(NOQUOTA, { quota: 1 }) : Error('ההקראה יצאה משובשת. נסה שוב.'); }
+    return best.chunks;
+  }
+  async function liveAudio(text, voice, of) {
+    const list = liveParts(text), keys = list.map(t => voice + t), at = parts[of] = { done: 0, total: list.length };
+    const sounds = await Promise.all(list.map(async (t, i) => {
+      if (!read1.has(keys[i])) { const p = readPart(t, voice, of); read1.set(keys[i], p); p.catch(() => read1.delete(keys[i])); }
+      const c = await read1.get(keys[i]);
+      at.done++;
+      return c;
     }));
-    return parts.flatMap((c, i) => {
+    keys.forEach(k => read1.delete(k));
+    for (const k of read1.keys()) { if (read1.size <= 40) break; read1.delete(k); }
+    return sounds.flatMap((c, i) => {
       const u = new Uint8Array(c.reduce((n, x) => n + x.length, 0) & ~1);
       let o = 0;
       for (const x of c) { u.set(x.subarray(0, u.length - o), o); o += x.length; }
@@ -561,7 +581,7 @@ const LOCAL = (() => {
   async function narrated(b, n, voice, skip) {
     const { text, where, n: said } = speech(b.segments[n].paras, skip), stem = `${b.id}_${hash(text)}_${voice}`;
     let r = await read('voices', stem);
-    if (!r) { await (jobs[stem] ||= (async () => { if (await cloud.sound?.(b.id, stem)) return; await record(stem, text, voice); cloud.spoken?.(); })().finally(() => delete jobs[stem])); r = await read('voices', stem); }
+    if (!r) { await (jobs[stem] ||= (async () => { if (await cloud.sound?.(b.id, stem)) return; try { await record(stem, text, voice, b.id + '/' + n); } finally { delete parts[b.id + '/' + n]; } cloud.spoken?.(); })().finally(() => delete jobs[stem])); r = await read('voices', stem); }
     // Recorded by an earlier version: the sound stays, but its pauses and ends are cleaned, and its words are timed again.
     if (r.model && r.clean !== 3) {
       await (jobs[stem] ||= (async () => {
@@ -792,7 +812,7 @@ const LOCAL = (() => {
     if (!r.ok) throw Error('Google לא מקבלת את המפתח הזה. ודא שהעתקת את כולו.');
   }
   return {
-    api, cloud, working, file: got, inside: { inksOf, parted, queued, books, read, write, drop, keysOf, hash, speech, settle, rebuild, marked, goOn, forget, load, keep, PIECE }, pack, unpack, rid, note, notes, key, check, talk, audio: id => link(id, 'audio/wav'), cover: id => link(id + '_cover', 'image/jpeg'), photo,
+    api, cloud, working, wait: (id, n) => wanted = id + '/' + n, progress: () => parts[wanted], file: got, inside: { inksOf, parted, queued, books, read, write, drop, keysOf, hash, speech, settle, rebuild, marked, goOn, forget, load, keep, PIECE }, pack, unpack, rid, note, notes, key, check, talk, audio: id => link(id, 'audio/wav'), cover: id => link(id + '_cover', 'image/jpeg'), photo,
     used: async () => (await navigator.storage?.estimate?.())?.usage || 0, test: { ends, samples, polish, pauses, hash, speech, split, clean, timing, pagesOf, settle, blocked, wav, write, books },
   };
 })();
